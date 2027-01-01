@@ -1,5 +1,8 @@
 /* =========================================================
-   PC방에서 살아남기 — v5.3 (오프라인 단일 번들 · 손도면 24석 매장)
+   PC방에서 살아남기 — v5.4 (오프라인 단일 번들 · 손도면 24석 매장)
+   v5.4: 📱 화면 완전 고정 — 조이스틱/캔버스 드래그 때 iOS Safari 페이지 스크롤·바운스·핀치줌 100% 차단
+         · touchmove 락(스크롤 가능한 모달/드로어 내부만 통과) · gesture/dblclick/contextmenu 차단 · 스크롤 가드
+         · viewport minimum-scale=1.0 + maximum-scale=1.0 + user-scalable=no + viewport-fit=cover
    v5.3: ⏳ 손님 인내심 ↑(주문 +70%·민원 +75%·신분증 +60%) · 화나는(샷건) 손님 간격 2배↓·동시 1~2명
          · 단일 충돌 엔진 COLLIDERS(원-대-사각형 push-out + 서브스텝) · 2D 깊이 정렬(책상 가림) · 정통 R6 캐릭터
          · 로블록스형 동적 플로팅 조이스틱 · 콜라 따르기 2.17배 빠르게(적정선 여유 +5%p)
@@ -6744,6 +6747,105 @@ function keyVector() {
   if (keys['s'] || keys['arrowdown']) z += 1;
   return { x: x, z: z };
 }
+/* =========================================================
+   v5.4: 화면 완전 고정 (모바일/iOS Safari) — "조이스틱 할 때마다 사이트 화면이 움직인다" 해결
+   - 캔버스·조이스틱 드래그 중 Safari 가 페이지를 스크롤/바운스/핀치줌하는 현상 원천 차단.
+   - touchmove 는 "실제로 스크롤 가능한 모달/드로어 내부"에서만 통과, 그 외 전부 preventDefault.
+   - gesturestart/change/end(핀치줌) · dblclick(더블탭 확대) · contextmenu(롱프레스) 차단.
+   - 혹시라도 문서가 밀리면 즉시 (0,0)으로 되돌리는 스크롤 가드.
+   ========================================================= */
+(function initScreenLock() {
+  // 실제로 스크롤이 가능한 곳: 모달/타이틀 스크린(.screen/.modal)과 POS 드로어 리스트(.posd-list)뿐
+  const SCROLLABLE_SEL = '.screen, .modal, .posd-list';
+  const NO_SCROLL_SEL = '#joy, #joy-base, #joy-knob, #gl, #gl2d, #stage, .cook-btn, #btn-hold, .rp-btn.hold, .rp-power';
+  const allowed = new Set();
+  const stats = { prevented: 0, allowed: 0, gestures: 0, resets: 0 };
+  try { window.__pcLockStats = stats; } catch (e) {}
+  function targetEl(t) {
+    if (!t) return null;
+    if (t.nodeType === 3) t = t.parentElement;
+    return (t && t.nodeType === 1) ? t : null;
+  }
+  function scrollableOf(t) {
+    let el = targetEl(t);
+    if (!el) return null;
+    try { if (el.closest && el.closest(NO_SCROLL_SEL)) return null; } catch (e) {}
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (el.nodeType === 1 && el.matches && el.matches(SCROLLABLE_SEL)) {
+        try {
+          const cs = window.getComputedStyle(el);
+          const oy = cs.overflowY || cs.overflow;
+          if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el;
+        } catch (e) {}
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+  function lockScroll() {
+    try {
+      if (window.scrollX !== 0 || window.scrollY !== 0) { window.scrollTo(0, 0); stats.resets++; }
+      const de = document.documentElement;
+      if (de && de.scrollTop) de.scrollTop = 0;
+      const b = document.body;
+      if (b && b.scrollTop) b.scrollTop = 0;
+    } catch (e) {}
+  }
+  document.addEventListener('touchstart', function (e) {
+    const ts = e.changedTouches || [];
+    for (let i = 0; i < ts.length; i++) {
+      const t = ts[i];
+      if (scrollableOf(t.target || e.target)) { allowed.add(t.identifier); stats.allowed++; }
+      else allowed.delete(t.identifier);
+    }
+    if (e.touches && e.touches.length > 1 && e.cancelable) { try { e.preventDefault(); } catch (err) {} }
+  }, { passive: false, capture: true });
+  document.addEventListener('touchmove', function (e) {
+    // 두 손가락 이상 = 핀치줌 → 언제나 차단
+    if (e.touches && e.touches.length > 1) {
+      if (e.cancelable) { try { e.preventDefault(); } catch (err) {} stats.prevented++; }
+      return;
+    }
+    let block = false;
+    const ts = e.changedTouches || [];
+    for (let i = 0; i < ts.length; i++) {
+      const t = ts[i];
+      if (allowed.has(t.identifier) && scrollableOf(t.target || e.target)) continue;
+      block = true;
+    }
+    if (block && e.cancelable) {
+      try { e.preventDefault(); } catch (err) {}
+      stats.prevented++;
+    }
+  }, { passive: false, capture: true });
+  function clearTouch(e) {
+    const ts = (e && e.changedTouches) || [];
+    for (let i = 0; i < ts.length; i++) allowed.delete(ts[i].identifier);
+    if (!e || !e.touches || e.touches.length === 0) allowed.clear();
+  }
+  document.addEventListener('touchend', clearTouch, { passive: true, capture: true });
+  document.addEventListener('touchcancel', clearTouch, { passive: true, capture: true });
+  // iOS Safari 핀치줌 제스처 전면 차단
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) {
+    document.addEventListener(n, function (e) { stats.gestures++; if (e.cancelable) { try { e.preventDefault(); } catch (err) {} } }, { passive: false, capture: true });
+    window.addEventListener(n, function (e) { if (e.cancelable) { try { e.preventDefault(); } catch (err) {} } }, { passive: false });
+  });
+  // iOS 더블탭 확대 · 롱프레스 콜아웃/메뉴 차단
+  document.addEventListener('dblclick', function (e) { if (e.cancelable) { try { e.preventDefault(); } catch (err) {} } }, { passive: false, capture: true });
+  document.addEventListener('contextmenu', function (e) { if (e.cancelable) { try { e.preventDefault(); } catch (err) {} } }, { passive: false, capture: true });
+  // 스크롤 가드: 문서가 조금이라도 밀리면 즉시 제자리로
+  window.addEventListener('scroll', lockScroll, { passive: true });
+  window.addEventListener('resize', lockScroll);
+  window.addEventListener('orientationchange', lockScroll);
+  window.addEventListener('pageshow', lockScroll);
+  try {
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', lockScroll);
+      window.visualViewport.addEventListener('scroll', lockScroll);
+    }
+  } catch (e) {}
+})();
+
 /* ---- v5.3: 로블록스 모바일 스타일 동적 플로팅 조이스틱 (Dynamic Thumbstick)
    - 평소(유휴): 완전히 숨김(opacity 0 · pointer-events none) → 화면이 깔끔!
    - 캔버스(플레이 영역) 아무 곳이나 누르고 7px 이상 드래그하는 순간, 누른 최초 좌표(origin)에
@@ -6820,7 +6922,7 @@ function toggleJoySetting(e) { try { if (e && e.cancelable && e.preventDefault) 
     }, { passive: true, capture: true });
     window.addEventListener('pointermove', function (e) {
       if (!joy.active || e.pointerId !== joy.pid) return;
-      if (joy.shown) stopEv(e);
+      stopEv(e);   // v5.4: 조이스틱 생성 전(7px 드래그 구간)부터 항상 기본동작(스크롤·바운스) 차단
       moveJoy(e.clientX, e.clientY);
     }, { passive: false, capture: true });
     window.addEventListener('pointerup', function (e) {
@@ -6845,7 +6947,7 @@ function toggleJoySetting(e) { try { if (e && e.cancelable && e.preventDefault) 
       if (!joy.active) return;
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        if (t.identifier === joy.touchId) { if (joy.shown) stopEv(e); moveJoy(t.clientX, t.clientY); return; }
+        if (t.identifier === joy.touchId) { stopEv(e); moveJoy(t.clientX, t.clientY); return; }   // v5.4: 항상 차단
       }
     }, { passive: false });
     window.addEventListener('touchend', function (e) {

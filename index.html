@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<!-- PC방에서 살아남기 v5.3 · 오프라인 단일 번들. 손도면 24석 매장 · 동적 플로팅 조이스틱(로블록스형) · 정통 R6 캐릭터 · 단일 충돌 엔진(COLLIDERS)·2D 깊이 정렬 · 손님 인내심 ↑·진상 ↓ · 빠른 콜라 따르기 · 직접 수리 미니게임 5종 · 홈 메뉴. three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<!-- PC방에서 살아남기 v5.4 · 오프라인 단일 번들. v5.4: 모바일/iOS Safari 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄 · 모달 내부 스크롤만 허용). 손도면 24석 매장 · 동적 플로팅 조이스틱(로블록스형) · 정통 R6 캐릭터 · 단일 충돌 엔진(COLLIDERS)·2D 깊이 정렬 · 손님 인내심 ↑·진상 ↓ · 빠른 콜라 따르기 · 직접 수리 미니게임 5종 · 홈 메뉴. three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
 <html lang="ko" data-wide>
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <!-- v5.4: 모바일/iOS Safari 화면 완전 고정 — 확대·축소·스크롤·바운스 금지 + 노치 영역까지 꽉 채움 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05060f" />
   <title>PC방에서 살아남기</title>
   <link rel="stylesheet" href="style.css" />
@@ -99,7 +100,7 @@
   <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
   <div id="title-screen" class="screen home-screen">
     <div class="title-inner home-inner">
-      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.3</div>
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.4</div>
       <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
       <p class="title-sub">🕹️ 동적 조이스틱 · 🍳 직접 조리 · 🛠️ 직접 수리 · 🪪 22:00 신분증 컷</p>
       <div class="home-chips">

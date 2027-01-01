@@ -18,21 +18,30 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* v5.4: 모바일/iOS Safari 화면 완전 고정 — 문서 자체는 절대 스크롤/바운스/확대되지 않는다.
+   (스크롤이 필요한 모달·드로어 내부만 아래쪽에서 명시적으로 열어 둠) */
 html, body {
-  margin: 0; padding: 0; width: 100%; height: 100%;
+  position: fixed; inset: 0; top: 0; left: 0;
+  width: 100%; height: 100%; margin: 0; padding: 0;
   overflow: hidden; overflow-x: hidden;
+  overscroll-behavior: none; -webkit-overflow-scrolling: auto;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   background: #05060f; color: var(--text);
   font-family: var(--font-body);
-  touch-action: none; overscroll-behavior: none;
-  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-  position: fixed; inset: 0;
 }
+html { height: 100%; overflow: hidden; }
 button { font-family: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 .hidden { display: none !important; }
 
 #stage { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(120% 80% at 50% 30%, #121a3a 0%, #05060f 70%); }
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #gl2d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+/* v5.4: 게임 화면·HUD·조이스틱·버튼 레이어는 브라우저 스크롤/핀치줌 제스처를 아예 무시 */
+#stage, #bubbles, #floats, #ripples, #hud, #controls, #side-btns, #pos-bar, #toasts, #curfew-banner, #joy, #joy-base, #joy-knob {
+  touch-action: none;
+  overscroll-behavior: none;
+}
 
 /* ---------- v3: WebGL 불가 시 Canvas2D 폴백 진단 배지 (1줄, 작게) ---------- */
 #diag-badge {
@@ -203,6 +212,8 @@ button { font-family: inherit; color: inherit; border: 0; background: none; curs
   padding: calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b));
   background: linear-gradient(180deg, rgba(4, 6, 16, .38) 0%, rgba(4, 6, 16, .78) 58%, rgba(4, 6, 16, .94) 100%);
   overflow-y: auto; overflow-x: hidden;
+  /* v5.4: 모달·타이틀 스크린처럼 실제로 스크롤이 필요한 곳만 스크롤 허용 (페이지로의 스크롤 전파는 차단) */
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
 }
 .modal { z-index: 22; background: rgba(3, 5, 14, .78); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
 
@@ -414,6 +425,7 @@ button { font-family: inherit; color: inherit; border: 0; background: none; curs
 .cr-sub { font-family: var(--font-title); font-size: 16px; color: #dbe6ff; }
 @keyframes stampIn { from { transform: scale(1.8) rotate(-10deg); opacity: 0; } to { transform: scale(1) rotate(-3deg); opacity: 1; } }
 #btn-start { touch-action: manipulation; -webkit-appearance: none; }
+/* v5.4: 스크롤 허용은 스크롤 가능한 모달/드로어 내부뿐 (app.js touchmove 락과 쌍) */
 .screen { touch-action: pan-y; }
 
 /* ---------- v2 그래픽 보강: 그림자 · 파티클 ---------- */
@@ -806,3 +818,17 @@ button { font-family: inherit; color: inherit; border: 0; background: none; curs
   .home-btn { min-height: 46px; font-size: 15px; }
   .btn-big { min-height: 54px; font-size: 22px; }
 }
+
+/* =========================================================
+   v5.4: 화면 완전 고정 — 스크롤이 실제로 필요한 내부 컨테이너만 명시적으로 열어 둔다
+   - 고용 상점 · 게임 방법 · 정산표 · 조리/수리/신분증 모달: 스크롤은 상위 .modal 이 담당
+   - POS 드로어: .posd-list(높이 제한된 리스트)만 자체 스크롤
+   ※ 높이 제한 없는 내부 리스트(.shop-list/.guide-list)에 overflow-y:auto 를 주면
+     스크롤 체인이 끊겨(overscroll contain) 정작 모달이 안 내려가므로 건드리지 않는다!
+   ========================================================= */
+#pos-drawer .posd-list {
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain;
+}
+#pos-drawer { overscroll-behavior: contain; }
+.posd-panel { overscroll-behavior: contain; }
