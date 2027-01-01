@@ -386,17 +386,21 @@ const Sound = (function () {
    v5: 직원 고용 상점 (비싸게!) · 보유 자금 지갑 · 카운터 POS 민원
    --------------------------------------------------------- */
 const SHOP = [
-  { id: 'cleaner', role: 'cleaner', tag: '청소알바', name: '서빙·청소 알바', icon: '🧹', price: 120000,
-    desc: '빈자리 컵·쓰레기 자동 청소 + 완성된 음식 자동 배달 + 민원 일부 보조!',
+  // v5.6: 채용비를 월급 수준(일회성)으로 상향 + 매일 정산 때 일급(월급 ÷ 30 수준)을 자동 지급!
+  //  - 서빙·청소 알바: 채용 ₩1,200,000 · 일급 ₩40,000/일
+  //  - 주방 조리 알바: 채용 ₩1,800,000 · 일급 ₩60,000/일
+  //  - 야간 매니저:   채용 ₩2,500,000 · 일급 ₩85,000/일
+  { id: 'cleaner', role: 'cleaner', tag: '청소알바', name: '서빙·청소 알바', icon: '🧹', price: 1200000, wage: 40000,
+    desc: '빈자리 컵·쓰레기 자동 청소 + 완성된 음식 자동 배달 + 민원 일부 보조! (월급 수준의 일회성 채용비)',
     shirt: '#1f8f5f', pants: '#20304a', apron: 0x17a86b, tagColor: '#3dffa2' },
-  { id: 'cook', role: 'cook', tag: '조리알바', name: '주방 조리 알바', icon: '🧑‍🍳', price: 180000,
-    desc: '카운터 주문표의 라면·음료를 일정 간격으로 자동 조리해 트레이에 올려요!',
+  { id: 'cook', role: 'cook', tag: '조리알바', name: '주방 조리 알바', icon: '🧑‍🍳', price: 1800000, wage: 60000,
+    desc: '카운터 주문표의 라면·음료를 일정 간격으로 자동 조리해 트레이에 올려요! (월급 수준의 일회성 채용비)',
     shirt: '#b3541e', pants: '#2a2a3a', apron: 0xe07b28, tagColor: '#ffb347' },
-  { id: 'manager', role: 'manager', tag: '야간매니저', name: '야간 매니저', icon: '🪪', price: 300000,
-    desc: '22:00 이후 야간 신분증 검사 자동 처리(정확도 높음!) + 민원 일부 보조!',
+  { id: 'manager', role: 'manager', tag: '야간매니저', name: '야간 매니저', icon: '🪪', price: 2500000, wage: 85000,
+    desc: '22:00 이후 야간 신분증 검사 자동 처리(정확도 높음!) + 민원 일부 보조! (월급 수준의 일회성 채용비)',
     shirt: '#3a2f6e', pants: '#1c1f2e', apron: 0x7a4bd6, tagColor: '#c9b3ff' },
-  { id: 'banner', role: 'upgrade', tag: '홍보배너', name: '홍보 배너 · PC 이용료 ↑', icon: '📣', price: 90000,
-    desc: '매장 홍보 배너 설치 — PC 이용료 수익 +33% (₩1,500 → ₩2,000/h). 한 번 구매로 영구 적용!',
+  { id: 'banner', role: 'upgrade', tag: '홍보배너', name: '홍보 배너 · PC 이용료 ↑', icon: '📣', price: 90000, wage: 0,
+    desc: '매장 홍보 배너 설치 — PC 이용료 수익 +33% (₩1,500 → ₩2,000/h). 한 번 구매로 영구 적용! (일급 없음)',
     shirt: '#2e4a8f', pants: '#1c1f2e', apron: 0x2e4a8f, tagColor: '#35e7ff' }
 ];
 const SHOP_BY_ID = {};
@@ -3594,7 +3598,7 @@ const S = {
 function freshStats() {
   return { served: 0, tips: 0, comboBonus: 0, cookBonus: 0, perfectCooks: 0, idChecks: 0, idCorrect: 0, idWrong: 0, wrongPass: 0, calmed: 0, calmMissed: 0, villains: 0, cleaned: 0, orderLost: 0, guests: 0,
     nightPass: 0, nightCut: 0, checkMissed: 0, nightBonus: 0, pcRev: 0, seatSec: 0, extraOrders: 0, leftEarly: 0,
-    complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0, sneakCaught: 0 };
+    complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0, sneakCaught: 0, foodRev: 0 };
 }
 
 /* =========================================================
@@ -4191,6 +4195,7 @@ function renderShop() {
         '<div class="si-ico">' + def.icon + '</div>' +
         '<div class="si-main"><div class="si-name">' + def.name + (owned ? ' <span class="si-owned">' + (def.role === 'upgrade' ? '적용중 ✓' : '고용중 ✓') + '</span>' : '') + '</div>' +
         '<div class="si-desc">' + def.desc + '</div>' +
+        '<div class="si-pay">' + (def.role === 'upgrade' ? ('채용 ' + fmtWon(def.price) + ' · 일급 없음') : ('채용 ' + fmtWon(def.price) + ' · 일급 ' + fmtWon(def.wage) + '/일')) + '</div>' +
         (owned ? '' : (lack > 0 ? '<div class="si-lack" data-lack="' + def.id + '">₩' + lack.toLocaleString('en-US') + ' 더 필요</div>' : '<div class="si-ok">지금 바로 고용 가능!</div>')) +
         '</div>' +
         '<button class="si-buy' + (owned ? ' owned' : '') + '" type="button" data-buy="' + def.id + '"' + (owned ? ' disabled' : '') + '>' + (owned ? (def.role === 'upgrade' ? '적용중' : '출근중') : '₩' + def.price.toLocaleString('en-US')) + '</button>' +
@@ -4270,7 +4275,7 @@ function buyStaff(id) {
   S.wallet = Wallet.get();
   _posWalletShown = -1;
   try { Sound.hire(); Sound.fanfare(); } catch (e) {}
-  toast('🎉 ' + def.name + ' 고용 완료! ' + (def.role === 'upgrade' ? 'PC 이용료 +33%!' : (def.tag + ' 출근! 매장을 걸어다니며 일해요!')), 'gold', 2000);
+  toast('🎉 ' + def.name + ' 고용 완료! ' + (def.role === 'upgrade' ? 'PC 이용료 +33%!' : (def.tag + ' 출근! 매일 정산 때 일급 ' + fmtWon(def.wage) + ' 지급돼요!')), 'gold', 2200);
   renderShop(); updatePosUi();
   if (S.mode === 'title') refreshTitleStats();
   return true;
@@ -5375,6 +5380,7 @@ function doDeliver(seat, order, by) {
   if (alba.carry === order) alba.carry = null;
   if (by) order._carriedBy = by.defId;
   S.stats.served++;
+  S.stats.foodRev = (S.stats.foodRev || 0) + (item.price || 0);   // v5.6: 식음료 판매액 (재료 원가 20% 계산 기준)
   S.combo++;
   S.maxCombo = Math.max(S.maxCombo, S.combo);
   const bonus = S.combo >= 2 ? Math.min(1500, (S.combo - 1) * 300) : 0;
@@ -7071,7 +7077,21 @@ function endShift(reason) {
   const calmBonus = S.stats.calmed * 2000 + (S.stats.sneakCaught || 0) * (SNEAK_KID_BONUS - 2000);   // v5.5.1: 🥷 몰래 잼민이 단속은 건당 +₩3,000
   const cleanBonus = S.stats.cleaned * 200;
   const nightPenalty = S.stats.checkMissed * 300;
-  const total = base + tipsTotal + pcRev + nightBonusVal + idBonus + calmBonus + cleanBonus;
+  const gross = base + tipsTotal + pcRev + nightBonusVal + idBonus + calmBonus + cleanBonus;
+  // v5.6: 재료 원가 = 식음료 판매액(라면·음료 등 모든 메뉴)의 20% — 일일 마감 때 자동 차감!
+  const foodRev = Math.max(0, Math.round(S.stats.foodRev || 0));
+  const foodCost = Math.round(foodRev * 0.20);
+  // v5.6: 고용 직원 일급 (월급 ÷ 30 수준) — 하루 정산 때 자동 차감! (오늘 번 돈에서 먼저 내고 최저 ₩0 하한)
+  const wages = [];
+  let totalWage = 0;
+  SHOP.forEach(function (d) {
+    if (d.role === 'upgrade' || !(S.hired && S.hired[d.id])) return;
+    const w = Math.max(0, Math.round(d.wage || 0));
+    if (w > 0) { wages.push({ id: d.id, name: d.name, icon: d.icon, wage: w }); totalWage += w; }
+  });
+  const deduction = foodCost + totalWage;
+  const wageShort = deduction > gross;
+  const total = Math.max(0, gross - deduction);   // 최종 마감 금액(순수령액) = 총수입 - 재료 원가 20% - 직원 일급 (최저 ₩0 하한)
   // v5: 오늘 수령액을 누적 지갑에 적립 (상점에서 직원 고용!)
   const prevWallet = Wallet.get();
   const walletNow = Wallet.add(total);
@@ -7090,10 +7110,10 @@ function endShift(reason) {
   if (reason === 'done') store.set(K.BEST_DAY, Math.max(prevBestDay, S.day));
   store.set(K.TOTAL_PAY, prevTotal + total);
 
-  S.result = { base, tipsTotal, pcRev, idBonus, calmBonus, cleanBonus, nightBonus: nightBonusVal, nightPenalty, total, hourly, stars, perf, isNew, worked, acc, wallet: walletNow, prevWallet: prevWallet };
+  S.result = { base, tipsTotal, pcRev, idBonus, calmBonus, cleanBonus, nightBonus: nightBonusVal, nightPenalty, gross: gross, foodRev: foodRev, foodCost: foodCost, wage: totalWage, wages: wages, wageShort: wageShort, short: wageShort, total: total, hourly: hourly, stars: stars, perf: perf, isNew: isNew, worked: worked, acc: acc, wallet: walletNow, prevWallet: prevWallet };
 
-  function row(label, sub, val) {
-    return '<div class="receipt-line"><span class="lbl">' + label + '<small>' + sub + '</small></span><span class="val">' + val + '</span></div>';
+  function row(label, sub, val, cls) {
+    return '<div class="receipt-line' + (cls ? ' ' + cls : '') + '"><span class="lbl">' + label + '<small>' + sub + '</small></span><span class="val">' + val + '</span></div>';
   }
   const gEnd = fmtClockMin(gameMinutesAt(worked));
   let lines = '';
@@ -7110,7 +7130,16 @@ function endShift(reason) {
   if (S.stats.staffCooks || S.stats.staffServed || S.stats.staffCleaned || S.stats.mgrChecks) {
     lines += row('직원 근무 실적', '조리알바 ' + (S.stats.staffCooks || 0) + '건 · 청소알바 청소 ' + (S.stats.staffCleaned || 0) + '·서빙 ' + (S.stats.staffServed || 0) + '건 · 매니저 검사 ' + (S.stats.mgrChecks || 0) + '건', '고용 완료');
   }
-  lines += row('보유 자금(지갑)', '지난 지갑 ' + fmtWon(prevWallet) + ' + 오늘 수령액 → 상점에서 직원 고용!', '💰 ' + fmtWon(walletNow));
+  // v5.6: 차감 내역 — 재료 원가 20% · 직원 일급 지급 (빨간 마이너스 금액으로 한눈에!)
+  lines += row('재료 원가 (라면·음료 -20%)', '식음료 판매 ' + fmtWon(foodRev) + ' × 20% · 라면·짜파게티·치킨마요·소떡소떡·음료 등 모든 메뉴 판매액 기준', '-' + fmtWon(foodCost), 'minus');
+  {
+    let wDetail;
+    if (wages.length) wDetail = wages.map(function (w) { return w.icon + ' ' + w.name + ' ' + fmtWon(w.wage); }).join(' · ') + ' (월급 ÷ 30)';
+    else wDetail = '고용 직원 없음 (0명)';
+    if (wageShort) wDetail += ' · 오늘 수입이 부족해 최저 ₩0까지만 차감!';
+    lines += row('직원 일급 지급', wDetail, '-' + fmtWon(totalWage), 'minus');
+  }
+  lines += row('보유 자금(지갑)', '지난 지갑 ' + fmtWon(prevWallet) + ' + 오늘 수령액(원가·일급 차감 후) → 상점에서 직원 고용!', '💰 ' + fmtWon(walletNow));
   if (cfg.isEndless && reason === 'fired') {
     lines += row('♾️ 무한 모드 최종 기록', '도달 ' + S.day + '일차에서 멘탈 0 · 이번 판 ' + fmtWon(total) + ' · 누적 지갑 ' + fmtWon(walletNow), '🌙 ' + S.day + '일차');
   }

@@ -1039,3 +1039,11 @@ button.vd-key.missing { background: #ff3ea5; border: 2px solid #ffe1f1; color: #
   .mode-chip .mc-col b { font-size: 13px; }
   .mode-desc { font-size: 11px; padding: 4px 6px; }
 }
+
+/* v5.6: 직원 카드 채용비·일급 표시 */
+.si-pay { margin-top: 3px; font-family: var(--font-title); font-size: 12.5px; color: #ffe9a0; background: rgba(60, 44, 8, .55); border: 1px solid rgba(255, 225, 77, .38); border-radius: 9px; padding: 2px 7px; display: inline-block; line-height: 1.35; }
+
+/* v5.6: 정산표 차감 행(재료 원가 20% · 직원 일급 지급) — 빨간 마이너스 강조 */
+.receipt-line.minus { background: rgba(200, 30, 50, .08); border-radius: 7px; padding-left: 4px; padding-right: 4px; }
+.receipt-line.minus .lbl { color: #8e1a26; }
+.receipt-line.minus .val { color: #c22a12; }
