@@ -408,14 +408,24 @@ const SHOP = [
   //  - 주방 조리 알바: 채용 ₩1,800,000 · 일급 ₩42,800/일 (4시간 파트 × 10,700원)
   //  - 야간 매니저:   채용 ₩2,500,000 · 일급 ₩53,500/일 (5시간 파트 × 10,700원)
   { id: 'cleaner', role: 'cleaner', tag: '청소알바', name: '서빙·청소 알바', icon: '🧹', price: 1200000, wage: 32100, partHours: 3,
-    desc: '빈자리 컵·쓰레기 자동 청소 + 💨 먼지 뭉치 자동 정리 + 완성된 음식 자동 배달 + 민원 일부 보조! (채용비는 월급 수준의 일회성 비용)',
+    desc: '빈자리 컵·쓰레기 자동 청소 + 💨 먼지 뭉치 자동 정리 + 완성된 음식 자동 배달 + 민원 일부 보조! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 월급 수준의 일회성 비용',
     shirt: '#1f8f5f', pants: '#20304a', apron: 0x17a86b, tagColor: '#3dffa2' },
   { id: 'cook', role: 'cook', tag: '조리알바', name: '주방 조리 알바', icon: '🧑‍🍳', price: 1800000, wage: 42800, partHours: 4,
-    desc: '카운터 주문표의 라면·음료를 일정 간격으로 자동 조리해 트레이에 올려요! (채용비는 월급 수준의 일회성 비용)',
+    desc: '카운터 주문표의 라면·음료를 일정 간격으로 자동 조리해 트레이에 올려요! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 월급 수준의 일회성 비용',
     shirt: '#b3541e', pants: '#2a2a3a', apron: 0xe07b28, tagColor: '#ffb347' },
   { id: 'manager', role: 'manager', tag: '야간매니저', name: '야간 매니저', icon: '🪪', price: 2500000, wage: 53500, partHours: 5,
-    desc: '22:00 이후 야간 신분증 검사 자동 처리(정확도 높음!) + 민원 일부 보조! (채용비는 월급 수준의 일회성 비용)',
+    desc: '22:00 이후 야간 신분증 검사 자동 처리(정확도 높음!) + 민원 일부 보조! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 월급 수준의 일회성 비용',
     shirt: '#3a2f6e', pants: '#1c1f2e', apron: 0x7a4bd6, tagColor: '#c9b3ff' },
+  // v6.0.2 (#15887): 신규 직원 3명 — 모두 2027 최저시급 10,700원/h 기준 일급!
+  { id: 'security', role: 'security', tag: '보안알바', name: '보안·질서 알바', icon: '🛡️', price: 2000000, wage: 42800, partHours: 4,
+    desc: '활성 진상 빌런·흡연실 빌런을 주기적으로 자동 진압! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 월급 수준의 일회성 비용',
+    shirt: '#1f3d7a', pants: '#161a28', apron: 0x2f5fb8, tagColor: '#8fc7ff' },
+  { id: 'tech', role: 'tech', tag: '수리기사', name: 'PC 수리기사', icon: '🛠️', price: 1600000, wage: 42800, partHours: 4,
+    desc: 'PC 렉·장비 고장 민원을 주기적으로 자동 수리! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 월급 수준의 일회성 비용',
+    shirt: '#4a5a6e', pants: '#1c2430', apron: 0x6f8fb0, tagColor: '#ffd166' },
+  { id: 'cashier', role: 'cashier', tag: '캐셔', name: '카운터 캐셔', icon: '💳', price: 1400000, wage: 32100, partHours: 3,
+    desc: '과자·음료 주문을 빠르게 자동 서빙하고 키오스크·카운터 민원을 보조! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 월급 수준의 일회성 비용',
+    shirt: '#8a2e5c', pants: '#241a2e', apron: 0xc94a8a, tagColor: '#ff9ac4' },
   { id: 'banner', role: 'upgrade', tag: '홍보배너', name: '홍보 배너 · PC 이용료 ↑', icon: '📣', price: 90000, wage: 0,
     desc: '매장 홍보 배너 설치 — PC 이용료 수익 +33% (₩1,500 → ₩2,000/h). 한 번 구매로 영구 적용! (일급 없음)',
     shirt: '#2e4a8f', pants: '#1c1f2e', apron: 0x2e4a8f, tagColor: '#35e7ff' }
@@ -957,10 +967,11 @@ function dayConfig(day, modeId) {
     stayMin: 50, stayMax: 78,             // v5.6: 현실 50~78초 = 야간 50~78분(종일 ≈57~88분) · 한 판에 좌석 3~4번 회전
     eatTime: Math.max(4.0, 5.6 - (day - 1) * 0.15),
     // v6.0: 빌런 21종(기본 6 + 패밀리 15) — "빈도가 잦지 않고 양도 많지 않게" 여유롭게!
-    angryFirst: Math.max(58, 84 - (day - 1) * 2.2),            // Day1 84초
-    angryInterval: Math.max(46, 70 - (day - 1) * 1.8),         // Day1 70초
+    // v6.0.2 (#15876): 빌런 출현 빈도 UP — 더 재밌게 체감되는 템포! (Day1 첫 빌런 52초 · 간격 46초 · Day3+ 동시 2명)
+    angryFirst: Math.max(38, 52 - (day - 1) * 1.6),            // Day1 52초 → Day5 45.6초 → 최소 38초
+    angryInterval: Math.max(30, 46 - (day - 1) * 1.2),         // Day1 46초 → Day5 41.2초 → 최소 30초
     angryDur: Math.max(14, 20 - (day - 1) * 0.6),              // 대응 유예 14~20초
-    maxAngry: day >= 5 ? 2 : 1,                                // 동시 2명은 Day5부터
+    maxAngry: day >= 3 ? 2 : 1,                                // v6.0.2 (#15876): Day1~2 1명 · Day3+ 동시 2명
     maxGuests: 4,                                             // v6.0 (#15651): 입구 대기 4명 (야간 신분증 검사 시간대엔 3명)
     dirtyAuto: Math.max(13, 20 - (day - 1) * 0.7),            // v6.0 (#15651): 더러운 빈자리 자동 정리까지(초) — 회전 병목 방지
     idTime: Math.max(16, 26 - (day - 1) * 1.5),
@@ -3842,6 +3853,7 @@ const S = {
   tNow: 0,
   night: false, tenPMDone: false, bannerT: 0,
   idContext: 'door',
+  idSmoke: null, stressT: 0, stressNeed: 20, unhappyN: 0,
   // ---- v5 ----
   wallet: 0, hired: {}, pcBoost: false,
   staff: [], complaints: [], complainSeq: 0, posNewT: 0,
@@ -3852,7 +3864,8 @@ function freshStats() {
   return { served: 0, tips: 0, comboBonus: 0, cookBonus: 0, perfectCooks: 0, idChecks: 0, idCorrect: 0, idWrong: 0, wrongPass: 0, calmed: 0, calmMissed: 0, villains: 0, cleaned: 0, orderLost: 0, guests: 0,
     nightPass: 0, nightCut: 0, checkMissed: 0, nightBonus: 0, pcRev: 0, seatSec: 0, extraOrders: 0, leftEarly: 0,
     complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0, sneakCaught: 0, foodRev: 0,
-    dustCleaned: 0, dustBonus: 0, smokeSpawned: 0, smokeCalmed: 0, smokeMinor: 0, staffDust: 0 };
+    dustCleaned: 0, dustBonus: 0, smokeSpawned: 0, smokeCalmed: 0, smokeMinor: 0, staffDust: 0,
+    refunds: 0, refundCount: 0, secCalmed: 0, techFixed: 0, cashierServed: 0 };
 }
 
 /* =========================================================
@@ -4047,7 +4060,7 @@ function updateGuests(dt) {
       g.refs.legR.rotation.x = lerp(g.refs.legR.rotation.x, 0, dt * 8);
       g.patience -= dt;
       if (g.patience <= 0) {
-        if (g.state === 'waiting') toast('🚶 기다리다 지친 손님이 떠났어요', '', 1200);
+        if (g.state === 'waiting') { toast('🚶 기다리다 지친 손님이 떠났어요', '', 1200); addUnhappy('guest_left'); }   // v6.0.2 (#15931): 나가는 손님 누적 압박
         sendGuestAway(g);
       }
     }
@@ -4302,6 +4315,7 @@ function complaintTimeout(comp) {
     setTimeout(function () { try { if (cc && !cc.angry && cc.seat && cc.seat.customer === cc) setCharFace(cc, 'normal'); } catch (e) {} }, 1400);
   }
   loseMental(1);
+  addUnhappy('complaint_timeout');
 }
 function updateComplaints(dt) {
   for (let i = S.complaints.length - 1; i >= 0; i--) {
@@ -4311,6 +4325,20 @@ function updateComplaints(dt) {
     if (!seat || !seat.customer) { comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; S.complaints.splice(i, 1); continue; }
     comp.patience -= dt;
     if (comp.patience <= 0) complaintTimeout(comp);
+  }
+  // v6.0.2 (#15931): 해결 안 된 민원이 4건 이상으로 18~22초 지속 → "😵 민원이 폭주했어요! 멘탈 -1" (타이머 리셋)
+  const qn = S.complaints.filter(function (c) { return c.status === 'queued'; }).length;
+  if (qn >= 4) {
+    S.stressT = (S.stressT || 0) + dt;
+    if (S.stressT >= (S.stressNeed || 20)) {
+      S.stressT = 0; S.stressNeed = rnd(18, 22);
+      try { toast('😵 민원이 폭주했어요! 멘탈 -1', 'bad', 2400); } catch (e) {}
+      try { flash('red', 0.8); shakeStage(); } catch (e) {}
+      try { spawnFloat('😵 민원 폭주!', [L.monX, 2.0, L.monComplaintZ], '#ff7b88', 1.2); } catch (e) {}
+      loseMental(1);
+    }
+  } else {
+    S.stressT = 0;
   }
 }
 // 민원 해결하러 달려가기 (v5.2: 자동 이동 없음 — POS에서 대상만 지정하고 직접 걸어가서 수리!)
@@ -4400,11 +4428,12 @@ function updatePosUi() {
   if (bar) {
     bar.classList.toggle('has-order', orderN > 0);
     bar.classList.toggle('has-comp', compN > 0);
+    bar.classList.toggle('comp-alert', compN >= 4);   // v6.0.2 (#15931): 민원 4건 이상 → 빨간 경고!
     bar.classList.toggle('flash', S.posNewT > 0);
   }
   const cnt = $('pos-count');
   if (cnt) {
-    const txt = q.length === 0 ? '주문·민원 0건' : (compN && orderN ? '주문 ' + orderN + ' · 민원 ' + compN : (compN ? '민원 ' + compN + '건' : '주문 ' + orderN + '건'));
+    const txt = q.length === 0 ? '주문·민원 0건' : (compN && orderN ? '주문 ' + orderN + ' · 민원 ' + compN : (compN ? (compN >= 4 ? '🚨 민원 폭주! ' + compN + '건' : '민원 ' + compN + '건') : '주문 ' + orderN + '건'));
     if (cnt.textContent !== txt) cnt.textContent = txt;
   }
   const wl = (typeof S.wallet === 'number' && S.wallet > 0) ? S.wallet : Wallet.get();
@@ -4438,7 +4467,8 @@ function staffLookFor(def) {
   return { skin: '#E9BE79', hairHex: '#16161e', hairName: '민머리', hairStyle: 'bald', capHex: null, capName: null, glasses: 'none', beard: 'none', mole: 'none', eyes: 'round', brow: 'flat', mouth: 'smile', shirtHex: def.shirt, pantsHex: def.pants };
 }
 // v5.1: 조리알바 홈 = 조리실 입장 가능 구역 안 · 조리대(화구) 앞!
-const STAFF_HOME = { cleaner: { x: -2.6, z: 4.95, yaw: 0.4 }, cook: { x: -4.62, z: 2.98, yaw: -Math.PI * 0.5 }, manager: { x: -1.0, z: 6.2, yaw: Math.PI } };
+const STAFF_HOME = { cleaner: { x: -2.6, z: 4.95, yaw: 0.4 }, cook: { x: -4.62, z: 2.98, yaw: -Math.PI * 0.5 }, manager: { x: -1.0, z: 6.2, yaw: Math.PI },
+  security: { x: 1.0, z: 5.0, yaw: Math.PI * 0.9 }, tech: { x: 0.1, z: 4.2, yaw: Math.PI }, cashier: { x: -1.2, z: 7.4, yaw: Math.PI } };
 const COOK_STAND_X = -4.60;   // 조리실 입장 가능 구역(조리대 ↔ 모니터 카운터 사이) 안 조리 위치 x
 function spawnStaffEntity(def) {
   if (!def || def.role === 'upgrade') return null;
@@ -4453,7 +4483,7 @@ function spawnStaffEntity(def) {
     defId: def.id, role: def.role, tag: def.tag, name: def.name, def: def,
     x: home.x, z: home.z, hx: home.x, hz: home.z, yaw: home.yaw, speed: def.role === 'cook' ? 3.3 : 3.2,
     group: group, refs: group.userData.refs, look: look, nameTag: def.tag,
-    state: 'idle', path: [], phase: rnd(0, 6), walkT: 0, carry: null, cool: 0.8, job: null, workT: 0, cookT: 0, cookDur: 1, cookOrder: null, nextCook: rnd(2.2, 4.0)
+    state: 'idle', path: [], phase: rnd(0, 6), walkT: 0, carry: null, cool: 0.8, job: null, workT: 0, cookT: 0, cookDur: 1, cookOrder: null, nextCook: rnd(6.5, 9.0)
   };
   attachTray(group);
   // 이름표 (카메라 쪽 고정 빌보드: 청소알바 / 조리알바 / 야간매니저)
@@ -4811,6 +4841,9 @@ function updateStaff(dt) {
     if (st.role === 'cleaner') updateCleanerStaff(dt, st);
     else if (st.role === 'cook') updateCookStaff(dt, st);
     else if (st.role === 'manager') updateManagerStaff(dt, st);
+    else if (st.role === 'security') updateSecurityStaff(dt, st);   // v6.0.2 (#15887)
+    else if (st.role === 'tech') updateTechStaff(dt, st);
+    else if (st.role === 'cashier') updateCashierStaff(dt, st);
   }
 }
 // 🧹 서빙·청소 알바: ① 더러운 자리 청소 → ② 완성 음식 자동 서빙 → ③ 민원 일부 보조
@@ -4847,7 +4880,7 @@ function updateCleanerStaff(dt, st) {
         const done = staffWalk(st, dt); staffAnim(st, dt, !done);
         if (done) { st.path = []; st.yaw = STAFF_HOME.cleaner.yaw; }
       } else staffIdleAnim(st, dt);
-      st.cool = 0.55;
+      st.cool = 0.85;   // v6.0.2 (#15899): 알바생이라 살짝 느림!
       return;
     }
     st.job = job;
@@ -4877,11 +4910,11 @@ function updateCleanerStaff(dt, st) {
     if (!j) { st.state = 'idle'; return; }
     if (j.type === 'clean') {
       if (j.seat.state !== 'dirty') { try { delete j.seat._claim; } catch (e) {} st.job = null; st.state = 'idle'; st.cool = 0.1; return; }
-      st.state = 'work'; st.workT = 0.55; st.yaw = Math.PI; return;
+      st.state = 'work'; st.workT = 0.8; st.yaw = Math.PI; return;
     }
     if (j.type === 'dust') {
       if (S.dust.indexOf(j.dust) < 0) { st.job = null; st.state = 'idle'; st.cool = 0.1; return; }
-      st.state = 'work'; st.workT = 0.55; st.yaw = Math.PI; return;
+      st.state = 'work'; st.workT = 0.8; st.yaw = Math.PI; return;
     }
     if (j.type === 'deliver') {
       if (j.phase === 'pick') {
@@ -4900,11 +4933,11 @@ function updateCleanerStaff(dt, st) {
         st.job = null; st.state = 'idle'; st.cool = 0.5; return;
       }
       // drop
-      st.state = 'work'; st.workT = 0.3; st.yaw = Math.PI; return;
+      st.state = 'work'; st.workT = 0.5; st.yaw = Math.PI; return;
     }
     if (j.type === 'complaint') {
       if (!j.comp || j.comp.status !== 'queued') { st.job = null; st.state = 'idle'; st.cool = 0.15; return; }
-      st.state = 'work'; st.workT = 0.75; st.yaw = Math.PI; return;
+      st.state = 'work'; st.workT = 0.95; st.yaw = Math.PI; return;
     }
     st.state = 'idle';
     return;
@@ -4925,7 +4958,7 @@ function updateCleanerStaff(dt, st) {
       refs.armR.rotation.x = -2.2; refs.armL.rotation.x = -0.3;
     }
     if (st.workT > 0) return;
-    st.job = null; st.state = 'idle'; st.cool = 0.35;
+    st.job = null; st.state = 'idle'; st.cool = 0.55;   // v6.0.2 (#15899): 쿨다운 +40~60% 여유
     if (!j) return;
     if (j.type === 'clean') {
       try { delete j.seat._claim; } catch (e) {}
@@ -4978,7 +5011,7 @@ function updateCookStaff(dt, st) {
       try { Sound.ui(); } catch (e) {}
       toast('🧑‍🍳 조리알바가 [' + o.seatId + '번석] ' + o.item.name + ' 조리 시작!', '', 1300);
       spawnFloat('🧑‍🍳 ' + o.item.icon + ' 조리 시작!', [burner.x, 1.55, burner.z], o.item.accent || '#ffb347', 0.9);
-      st.state = 'cook'; st.cookOrder = o; st.cookT = rnd(6.0, 7.6); st.cookDur = st.cookT;
+      st.state = 'cook'; st.cookOrder = o; st.cookT = rnd(9.5, 13.0); st.cookDur = st.cookT;   // v6.0.2 (#15899): 알바생이라 살짝 느림! (완료 간격 16~22초)
       // v5.1: 고른 화구 앞(입장 가능 구역 안)으로 서서 조리 — 조리대 쪽(서쪽)을 바라봄
       st.hx = COOK_STAND_X; st.hz = burner.z - 0.04;
       st.yaw = -Math.PI * 0.5;
@@ -5009,7 +5042,7 @@ function updateCookStaff(dt, st) {
       finishCook(b, o, grade);
       S.stats.staffCooks = (S.stats.staffCooks || 0) + 1;
       spawnFloat('🧑‍🍳 조리알바 완성!', [st.x, 2.0, st.z], '#7dffc4', 1.05);
-      st.state = 'idle'; st.cookOrder = null; st.nextCook = 7.5;
+      st.state = 'idle'; st.cookOrder = null; st.nextCook = rnd(6.5, 9.0);   // v6.0.2 (#15899): 조리 시작 간격 약 16~22초
     }
   }
 }
@@ -5046,7 +5079,7 @@ function updateManagerStaff(dt, st) {
       const done = staffWalk(st, dt); staffAnim(st, dt, !done);
       if (done) { st.path = []; st.yaw = STAFF_HOME.manager.yaw; }
     } else staffIdleAnim(st, dt);
-    st.cool = 0.6;
+    st.cool = 0.95;   // v6.0.2 (#15899): 매니저도 살짝 느릿하게!
     return;
   }
   if (st.state === 'go') {
@@ -5072,7 +5105,7 @@ function updateManagerStaff(dt, st) {
     refs.armR.rotation.x = -1.2 + Math.sin(S.tNow * 8) * 0.14; refs.armL.rotation.x = -0.75 + Math.sin(S.tNow * 6 + 1) * 0.08;
     refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
     if (st.workT > 0) return;
-    const j = st.job; st.job = null; st.state = 'idle'; st.cool = 0.35;
+    const j = st.job; st.job = null; st.state = 'idle'; st.cool = rnd(14, 18);   // v6.0.2 (#15899): 신분증 보조 주기 약 14~18초
     if (!j) return;
     if (j.type === 'check') {
       const c = j.c;
@@ -5084,6 +5117,230 @@ function updateManagerStaff(dt, st) {
         decideSeatID(c, pass, true, false);
       }
     } else if (j.type === 'complaint') {
+      resolveComplaint(j.comp.id, st);
+      st.cool = rnd(8, 12);
+    }
+  }
+}
+
+/* ---------------------------------------------------------
+   v6.0.2 (#15887 · #15899): 신규 직원 3명 — 보안·질서 알바 · PC 수리기사 · 카운터 캐셔
+   모두 "자동 보조 (알바생이라 살짝 느림!)" — 주기적으로 느긋하게 도와준다!
+   --------------------------------------------------------- */
+// 🛡️ 보안·질서 알바: 활성 진상 빌런(좌석)·흡연실 빌런을 주기적으로 자동 진압! (약 16~22초 간격)
+function securityPickJob(st) {
+  for (let i = 0; i < W.seats.length; i++) {
+    const s = W.seats[i], c = s.customer;
+    if (!c || !Unlock.isOpen(s.id)) continue;
+    if (c.villain && !(c.villain.kind === 'running_kid' && c.villain.state === 'returning') && (!c._secClaim || c._secClaim === st.defId)) return { type: 'villain', seat: s, c: c };
+    if (c.angry && (!c._secClaim || c._secClaim === st.defId)) return { type: 'angry', seat: s, c: c };
+  }
+  if (SmokeRoom.active.length) {
+    const sv = SmokeRoom.active.find(function (x) { return !x._secClaim || x._secClaim === st.defId; });
+    if (sv) return { type: 'smoke', sv: sv };
+  }
+  return null;
+}
+function updateSecurityStaff(dt, st) {
+  const refs = st.refs;
+  if (st.state === 'idle') {
+    st.cool -= dt;
+    if (st.cool > 0) { staffIdleAnim(st, dt); return; }
+    const job = securityPickJob(st);
+    if (!job) {
+      if (dist2(st.x, st.z, st.hx, st.hz) > 0.7) {
+        if (!st.path || !st.path.length) staffSetPath(st, st.hx, st.hz);
+        const done = staffWalk(st, dt); staffAnim(st, dt, !done);
+        if (done) { st.path = []; st.yaw = STAFF_HOME.security.yaw; }
+      } else staffIdleAnim(st, dt);
+      st.cool = 0.85;
+      return;
+    }
+    st.job = job;
+    if (job.type === 'villain' || job.type === 'angry') { job.c._secClaim = st.defId; staffSetPath(st, job.seat.sx, job.seat.sz); }
+    else if (job.type === 'smoke') { job.sv._secClaim = st.defId; staffSetPath(st, L.smoke.doorX - 0.35, L.smoke.cz); }
+    st.state = 'go';
+    return;
+  }
+  if (st.state === 'go') {
+    const arrived = staffWalk(st, dt);
+    staffAnim(st, dt, !arrived);
+    const j = st.job;
+    if (!arrived) {
+      if (j) {
+        if (j.type === 'villain' && (!j.c || !j.c.villain || j.seat.customer !== j.c)) { if (j.c) j.c._secClaim = null; st.job = null; st.state = 'idle'; st.cool = 0.3; }
+        else if (j.type === 'angry' && (!j.c || !j.c.angry || j.seat.customer !== j.c)) { if (j.c) j.c._secClaim = null; st.job = null; st.state = 'idle'; st.cool = 0.3; }
+        else if (j.type === 'smoke' && SmokeRoom.active.indexOf(j.sv) < 0) { st.job = null; st.state = 'idle'; st.cool = 0.3; }
+      }
+      return;
+    }
+    st.path = [];
+    if (!j) { st.state = 'idle'; return; }
+    st.state = 'work'; st.workT = j.type === 'smoke' ? 1.2 : 1.1; st.yaw = Math.PI;
+    return;
+  }
+  if (st.state === 'work') {
+    st.workT -= dt;
+    st.group.position.set(st.x, 0, st.z);
+    st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw, dt * 10);
+    refs.armR.rotation.x = -1.3 + Math.sin(S.tNow * 10) * 0.25; refs.armL.rotation.x = -0.8 + Math.sin(S.tNow * 8 + 1) * 0.12;
+    refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+    if (st.workT > 0) return;
+    const j = st.job; st.job = null; st.state = 'idle'; st.cool = rnd(16, 22);   // v6.0.2 (#15899): 빌런 진압 간격 약 16~22초
+    if (!j) return;
+    if (j.type === 'villain') {
+      const c = j.c; if (c) c._secClaim = null;
+      if (j.seat.customer === c && c && c.villain) {
+        S.stats.secCalmed = (S.stats.secCalmed || 0) + 1;
+        spawnFloat('🛡️ 보안알바 진압!', [j.seat.x, 1.95, j.seat.z], '#8fc7ff', 1.1);
+        toast('🛡️ 보안알바가 [' + j.seat.id + '번] 빌런을 자동 진압!', 'good', 1300);
+        villainSuccess(j.seat);
+      }
+    } else if (j.type === 'angry') {
+      const c = j.c; if (c) c._secClaim = null;
+      if (j.seat.customer === c && c && c.angry) {
+        c.angry = null; setCharFace(c, 'normal'); S.angries = Math.max(0, S.angries - 1);
+        alba.calmSeatId = null;
+        S.stats.calmed++; S.stats.secCalmed = (S.stats.secCalmed || 0) + 1;
+        try { Sound.calmDone(); } catch (e) {}
+        flash('gold', 0.6);
+        spawnFloat('🛡️ 보안알바 진정 완료!', [j.seat.x, 1.95, j.seat.z], '#8fc7ff', 1.1);
+        toast('🛡️ 보안알바가 ' + j.seat.id + '번 진상 손님을 진정시켰어요!', 'gold', 1400);
+      }
+    } else if (j.type === 'smoke') {
+      const sv = j.sv; delete sv._secClaim;
+      if (SmokeRoom.active.indexOf(sv) >= 0) {
+        S.stats.secCalmed = (S.stats.secCalmed || 0) + 1;
+        spawnFloat('🛡️ 보안알바 흡연실 진압!', [sv.x, 1.6, sv.z], '#8fc7ff', 1.1);
+        if (sv.kind === 'smoke_minor') smokeMinorCaught(sv); else smokeVillainSuccess(sv, false);
+      }
+    }
+  }
+}
+// 🛠️ PC 수리기사: PC 렉(lag)·장비 고장(gear) 민원을 주기적으로 자동 수리! (약 18~24초 간격)
+function techPickJob(st) {
+  const comp = S.complaints.find(function (c) { return c.status === 'queued' && (c.type === 'lag' || c.type === 'gear') && (!c._claim || c._claim === st.defId); });
+  if (comp) { const s = W.seats[comp.seatId - 1]; if (s && s.customer && !s.customer.angry && !s.customer.villain) return { type: 'complaint', comp: comp, seat: s }; }
+  return null;
+}
+function updateTechStaff(dt, st) {
+  const refs = st.refs;
+  if (st.state === 'idle') {
+    st.cool -= dt;
+    if (st.cool > 0) { staffIdleAnim(st, dt); return; }
+    const job = techPickJob(st);
+    if (!job) {
+      if (dist2(st.x, st.z, st.hx, st.hz) > 0.7) {
+        if (!st.path || !st.path.length) staffSetPath(st, st.hx, st.hz);
+        const done = staffWalk(st, dt); staffAnim(st, dt, !done);
+        if (done) { st.path = []; st.yaw = STAFF_HOME.tech.yaw; }
+      } else staffIdleAnim(st, dt);
+      st.cool = 0.85;
+      return;
+    }
+    st.job = job; job.comp._claim = st.defId; staffSetPath(st, job.seat.sx, job.seat.sz);
+    st.state = 'go';
+    return;
+  }
+  if (st.state === 'go') {
+    const arrived = staffWalk(st, dt);
+    staffAnim(st, dt, !arrived);
+    const j = st.job;
+    if (!arrived) {
+      if (j && j.type === 'complaint' && (!j.comp || j.comp.status !== 'queued')) { st.job = null; st.state = 'idle'; st.cool = 0.3; }
+      return;
+    }
+    st.path = [];
+    if (!j) { st.state = 'idle'; return; }
+    st.state = 'work'; st.workT = 1.0; st.yaw = Math.PI;
+    return;
+  }
+  if (st.state === 'work') {
+    st.workT -= dt;
+    st.group.position.set(st.x, 0, st.z);
+    st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw, dt * 10);
+    refs.armR.rotation.x = -1.25 + Math.sin(S.tNow * 11) * 0.28; refs.armL.rotation.x = -0.7 + Math.sin(S.tNow * 9) * 0.12;
+    refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+    if (st.workT > 0) return;
+    const j = st.job; st.job = null; st.state = 'idle'; st.cool = rnd(18, 24);   // v6.0.2 (#15899): PC 수리 간격 약 18~24초
+    if (!j) return;
+    if (j.type === 'complaint') {
+      S.stats.techFixed = (S.stats.techFixed || 0) + 1;
+      spawnFloat('🛠️ 수리기사 출동!', [j.seat.x, 1.95, j.seat.z], '#ffd166', 1.1);
+      resolveComplaint(j.comp.id, st);
+    }
+  }
+}
+// 💳 카운터 캐셔: 과자·음료 주문 빠른 자동 서빙 + 카운터 계열(etc) 민원 보조! (약 16~20초 간격)
+function cashierPickJob(st) {
+  const o = S.orders.find(function (x) { return x.status === 'queued' && x.item && (x.item.cat === 'snack' || x.item.cat === 'drink') && (!x._claim || x._claim === st.defId); });
+  if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seat.order === o && seat.state === 'waiting' && seat.customer && !seat.customer.villain && !seat.customer.angry) return { type: 'serve', order: o, seat: seat }; }
+  const comp = S.complaints.find(function (c) { return c.status === 'queued' && c.type === 'etc' && (!c._claim || c._claim === st.defId); });
+  if (comp) { const s = W.seats[comp.seatId - 1]; if (s && s.customer && !s.customer.angry && !s.customer.villain) return { type: 'complaint', comp: comp, seat: s }; }
+  return null;
+}
+function updateCashierStaff(dt, st) {
+  const refs = st.refs;
+  if (st.state === 'idle') {
+    st.cool -= dt;
+    if (st.cool > 0) { staffIdleAnim(st, dt); return; }
+    const job = cashierPickJob(st);
+    if (!job) {
+      if (dist2(st.x, st.z, st.hx, st.hz) > 0.7) {
+        if (!st.path || !st.path.length) staffSetPath(st, st.hx, st.hz);
+        const done = staffWalk(st, dt); staffAnim(st, dt, !done);
+        if (done) { st.path = []; st.yaw = STAFF_HOME.cashier.yaw; }
+      } else staffIdleAnim(st, dt);
+      st.cool = 0.85;
+      return;
+    }
+    st.job = job;
+    if (job.type === 'serve') {
+      job.order._claim = st.defId;
+      job.order.status = 'cooking'; job.order.burner = -1; job.order._cashier = st.defId; job.order.progress = 0.25;
+      staffSetPath(st, job.seat.sx, job.seat.sz);
+      toast('💳 카운터 캐셔가 [' + job.order.seatId + '번석] ' + job.order.item.icon + ' ' + job.order.item.name + ' 빠른 서빙 준비!', '', 1300);
+    } else if (job.type === 'complaint') {
+      job.comp._claim = st.defId; staffSetPath(st, job.seat.sx, job.seat.sz);
+    }
+    st.state = 'go';
+    return;
+  }
+  if (st.state === 'go') {
+    const arrived = staffWalk(st, dt);
+    staffAnim(st, dt, !arrived);
+    const j = st.job;
+    if (!arrived) {
+      if (j) {
+        if (j.type === 'serve' && (!j.order || j.order.status !== 'cooking' || !S.orders.includes(j.order) || j.seat.order !== j.order || !j.seat.customer)) { try { delete j.order._claim; delete j.order._cashier; } catch (e) {} st.job = null; st.state = 'idle'; st.cool = 0.4; }
+        else if (j.type === 'complaint' && (!j.comp || j.comp.status !== 'queued')) { st.job = null; st.state = 'idle'; st.cool = 0.4; }
+      }
+      return;
+    }
+    st.path = [];
+    if (!j) { st.state = 'idle'; return; }
+    st.state = 'work'; st.workT = j.type === 'serve' ? 0.6 : 0.9; st.yaw = Math.PI;
+    return;
+  }
+  if (st.state === 'work') {
+    st.workT -= dt;
+    st.group.position.set(st.x, 0, st.z);
+    st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw, dt * 10);
+    refs.armR.rotation.x = -1.9 + Math.sin(S.tNow * 10) * 0.2; refs.armL.rotation.x = -0.5 + Math.sin(S.tNow * 9) * 0.15;
+    refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+    if (st.workT > 0) return;
+    const j = st.job; st.job = null; st.state = 'idle'; st.cool = rnd(16, 20);   // v6.0.2 (#15899): 캐셔 간격 약 16~20초
+    if (!j) return;
+    if (j.type === 'serve') {
+      const o = j.order, seat = j.seat;
+      try { delete o._claim; delete o._cashier; } catch (e) {}
+      if (o && o.status === 'cooking' && seat && seat.order === o && seat.state === 'waiting' && seat.customer) {
+        o.tipMul = (o.tipMul === undefined || o.tipMul > 0.95) ? 0.95 : o.tipMul;
+        S.stats.cashierServed = (S.stats.cashierServed || 0) + 1;
+        doDeliver(seat, o, st);
+      } else if (o && S.orders.includes(o)) { o.status = 'queued'; o.progress = 0; }
+    } else if (j.type === 'complaint') {
+      S.stats.cashierServed = (S.stats.cashierServed || 0) + 1;
       resolveComplaint(j.comp.id, st);
     }
   }
@@ -5138,9 +5395,26 @@ function cancelOrder(order) {
 }
 function orderLost(seat, why) {
   const order = seat.order;
-  if (order) cancelOrder(order);
   const c = seat.customer;
-  if (!c) return;
+  if (!order || !c) return;
+  // v6.0.2 (#15865): 음식이 늦어 시간 초과 → 멘탈 하트 −1 없음! 손님이 화나서 나가지 않고 "음식값 환불" 후 조용히 주문 취소!
+  if (why === 'timeout') {
+    const item = order.item || {};
+    const price = Math.max(0, Math.round(item.price || 0));
+    cancelOrder(order);
+    seat.order = null;
+    seat.state = 'seated';
+    c.willOrder = false;
+    S.stats.refunds = (S.stats.refunds || 0) + price;
+    S.stats.refundCount = (S.stats.refundCount || 0) + 1;
+    S.combo = 0; updateComboHud();
+    try { Sound.buzz(); } catch (e) {}
+    toast('💸 음식이 늦어서 메뉴값 ' + fmtWon(price) + ' 환불!', 'bad', 1800);
+    spawnFloat('💸 환불 -' + fmtWon(price), seatOrderPos(seat), '#ffd166', 1.0);
+    addUnhappy('refund');   // v6.0.2 (#15931): 환불 1회는 금액 차감만 · 누적 3회마다 추가 멘탈 압박!
+    updatePosUi();
+    return;
+  }
   S.stats.orderLost++;
   S.combo = 0;
   Sound.fail();
@@ -5324,6 +5598,13 @@ const VILLAIN_DEFS = {
   teen_bother: { family: 'teen', icon: '😈', name: '비행청소년 다른 사람 방해', short: '옆자리 방해!', quote: '야 너 그렇게 못해? ㅋㅋ', successShort: '자리 분리', stamp: '자리 분리 완료!', rsub: '“서로 떨어진 자리로 안내했어요!” · 보너스 +₩2,000' },
   teen_extort: { family: 'teen', icon: '💰', name: '비행청소년 삥뜯기', short: '삥뜯기!', quote: '짐 좀 맡아둬! 만 원만~', successShort: '중재 완료', stamp: '즉시 중재·퇴실 경고!', rsub: '“금품 요구는 즉시 퇴실 경고예요!” · 보너스 +₩2,000' },
   teen_fight: { family: 'teen', icon: '🥊', name: '비행청소년 싸우기', short: '싸움!', quote: '어? 맞짱 뜨자는 거야?!', successShort: '말림 성공', stamp: '싸움 말리기 성공!', rsub: '“싸우면 둘 다 퇴실이에요!” · 보너스 +₩2,000' },
+  // ---- v6.0.2 (#15910): 📹 BJ 방송 빌런 패밀리 4종 (16:00~ · 야간/종일 평범·민폐 타임) ----
+  bj_dance: { family: 'bj', icon: '📹', name: 'BJ 갑자기 춤추기', short: '갑자기 막춤!', quote: '별풍선 감사합니당!!', successShort: '춤 제지 완료', stamp: '방송 제지 완료!', rsub: '“PC방은 방송 무대가 아니에요~” · 보너스 +₩2,000' },
+  bj_throw: { family: 'bj', icon: '🥫', name: 'BJ 음료수 먹고 던짐', short: '캔 던짐!', quote: '아~ 리액션 간다!', successShort: '캔·음료 정리 완료', stamp: '던진 캔·흘린 음료 정리 완료!', rsub: '“던진 캔은 쓰레기통에~” · 보너스 +₩2,000' },
+  bj_weird: { family: 'bj', icon: '📺', name: 'BJ 이상한 방송 송출', short: '이상한 방송!', quote: '이거 조회수 터지겠는데?', successShort: '방송 송출 종료!', stamp: '방송 송출 종료 완료!', rsub: '“그런 방송은 안 돼요!” · 보너스 +₩2,000' },
+  bj_noise: { family: 'bj', icon: '🔊', name: 'BJ 소리 공해', short: '소리 공해!', quote: '구독 좋아요 알림설정!!', successShort: '볼륨 다운 완료', stamp: '소리 공해 정리 완료!', rsub: '“헤드셋 볼륨 좀 줄여주세요~” · 보너스 +₩2,000' },
+  // ---- v6.0.2 (#15910): 💑 커플 빌런 1종 ----
+  couple_annoy: { family: 'couple', icon: '💑', name: '커플 빌런 (그냥 기분이 나쁨)', short: '커플 빌런!', quote: '아… 그냥 기분이 나쁘네', successShort: '눈치 챙김 완료!', stamp: '눈치 챙김 완료! (+기분 회복)', rsub: '“두 분~ 조용히 해주세요!” · 보너스 +₩2,000' },
   // ---- v6.0: 🚬 흡연실 전용 빌런 (드물게 발생) ----
   smoke_butt: { family: 'smoke', icon: '🚬', name: '흡연실 꽁초 투기', short: '꽁초 투기!', quote: '꽁초를 바닥에 팽~', successShort: '꽁초 수거 완료', stamp: '꽁초 수거 완료!', rsub: '“꽁초는 재떨이에 버려주세요~” · 보너스 +₩2,000' },
   smoke_door: { family: 'smoke', icon: '🪟', name: '흡연실 문 열어놓고 흡연', short: '문 활짝!', quote: '연기 빼야지~ 문 좀 열어둘게', successShort: '문 닫음 + 환풍기 ON', stamp: '문 닫고 환풍기 가동!', rsub: '“흡연실 문은 꼭 닫아주세요!” · 보너스 +₩2,000' },
@@ -5342,16 +5623,19 @@ function villainDefOf(v) {
 const VILLAIN_ORDER = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab', 'running_kid',
   'kid_spill', 'kid_hide', 'kid_bother', 'kid_math', 'kid_block',
   'aju_smelly', 'aju_burp', 'aju_hint', 'aju_snore',
-  'teen_curse', 'teen_loud', 'teen_bother', 'teen_extort', 'teen_fight'];
+  'teen_curse', 'teen_loud', 'teen_bother', 'teen_extort', 'teen_fight',
+  'bj_dance', 'bj_throw', 'bj_weird', 'bj_noise', 'couple_annoy'];
 const VILLAIN_FAMILY = {};
 VILLAIN_ORDER.forEach(function (k) { VILLAIN_FAMILY[k] = (VILLAIN_DEFS[k] && VILLAIN_DEFS[k].family) || 'base'; });
 const SMOKE_VILLAINS = ['smoke_butt', 'smoke_door', 'smoke_minor'];
-const ADULT_VILLAINS = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab', 'aju_smelly', 'aju_burp', 'aju_hint', 'aju_snore', 'teen_curse', 'teen_loud', 'teen_bother', 'teen_extort', 'teen_fight'];
+const ADULT_VILLAINS = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab', 'aju_smelly', 'aju_burp', 'aju_hint', 'aju_snore', 'teen_curse', 'teen_loud', 'teen_bother', 'teen_extort', 'teen_fight', 'bj_dance', 'bj_throw', 'bj_weird', 'bj_noise', 'couple_annoy'];
 // v6.0: 시간대 가용성 — 잼민이 패밀리는 13:00~21:59, 비행청소년 패밀리는 21:00~24:00 (야간 22:00 이후는 기존 🥷 몰래 잼민이 희귀 유지)
 function villainAvailable(kind, gmin) {
   const fam = VILLAIN_FAMILY[kind] || 'base';
   // v6.0.1: 🧒 잼민이 모드 — 빌런 100% 잼민이 패밀리 6종만 등장!
   if (typeof S !== 'undefined' && S && S.cfg && S.cfg.isKid) return fam === 'kid';
+  // v6.0.2 (#15910): 📹 BJ 방송·💑 커플 빌런 — 16:00 이후(종일 평범/성인 민폐 타임 · 야간)에 자연스럽게 등장!
+  if (fam === 'bj' || fam === 'couple') return gmin >= 16 * 60;
   // v6.0: running_kid(술래잡기 질주)는 22:00 이후엔 pickVillainKind에서 '🥷 몰래 잼민이 28% / 다른 성인 빌런 재추첨'으로 처리 → 13:00~24:00 백에 포함
   if (kind === 'running_kid') return gmin >= 13 * 60;
   if (fam === 'kid') return gmin >= 13 * 60 && gmin < 22 * 60;
@@ -5740,6 +6024,21 @@ function spawnFamilyVillain(kind, seat, c, v, def) {
     spawnFloat(def.icon + ' ' + def.short, seatOrderPos(seat), '#ff7b88', 0.95);
     return;
   }
+  // v6.0.2 (#15910): 📹 BJ 방송 빌런 패밀리
+  if (fam === 'bj') {
+    if (kind === 'bj_weird') showVillainProps(seat, 'adult_tab');
+    setCharFace(c, 'angry');
+    toast('📹 ' + seat.id + '번 BJ: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat(def.icon + ' ' + def.short, seatOrderPos(seat), '#c9b3ff', 0.95);
+    return;
+  }
+  // v6.0.2 (#15910): 💑 커플 빌런 — 나란히 앉아 하트 둥둥 ("그냥 기분이 나쁨")
+  if (fam === 'couple') {
+    setCharFace(c, 'angry');
+    toast('💑 ' + seat.id + '번 커플: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat('💑💕 커플 빌런!', seatOrderPos(seat), '#ff8fd0', 0.95);
+    return;
+  }
 }
 
 /* ---- 잼민이 웨이포인트 선택 + 경로 (COLLIDERS 준수) ---- */
@@ -5800,7 +6099,7 @@ function villainSuccess(seat) {
       c.x = seat.x; c.z = seat.z; c.yaw = Math.PI; c.group.position.set(seat.x, SEAT_Y, seat.z); poseSeated(c, seat);
     } catch (e) {}
   }
-  if (v.kind === 'game_tilt' || v.kind === 'adult_tab') { try { seat.monGlowMat.opacity = 0; } catch (e) {} }
+  if (v.kind === 'game_tilt' || v.kind === 'adult_tab' || v.kind === 'bj_weird') { try { seat.monGlowMat.opacity = 0; } catch (e) {} }
   return true;
 }
 
@@ -5823,6 +6122,7 @@ function villainFail(seat) {
   if (v.kind === 'running_kid' && v.sneak && v.origLook) { try { swapCustomerChar(seat, c, v.origLook, {}); } catch (e) {} }
   startLeaving(seat, 'villain');
   loseMental(1);
+  addUnhappy('villain_fail');
 }
 
 /* ---- 매 프레임: 빌런 좌석 업데이트 (updateSeats에서 c.villain이면 여기로) ---- */
@@ -5942,6 +6242,34 @@ function updateVillainSeat(seat, c, dt) {
     const slamT = Math.abs(Math.sin(S.tNow * 17));
     refs.armR.rotation.x = -0.5 - slamT * 1.4; refs.armL.rotation.x = -0.5 - Math.abs(Math.cos(S.tNow * 17)) * 0.6;
     c.group.position.x = seat.x + Math.sin(S.tNow * 40) * 0.02; c.group.position.y = SEAT_Y;
+  } else if (v.kind === 'bj_dance') {
+    // 갑자기 막춤! 양팔 흔들며 들썩들썩
+    const wd = Math.sin(S.tNow * 9);
+    refs.armR.rotation.x = -1.4 + wd * 0.8; refs.armL.rotation.x = -1.4 - wd * 0.8;
+    refs.armR.rotation.z = -0.5 + wd * 0.4; refs.armL.rotation.z = 0.5 + wd * 0.4;
+    c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 9)) * 0.06;
+    c.group.rotation.y = Math.sin(S.tNow * 4.5) * 0.25;
+  } else if (v.kind === 'bj_throw') {
+    // 캔 던지는 팔 동작
+    const wt = Math.abs(Math.sin(S.tNow * 6));
+    refs.armR.rotation.x = -0.4 - wt * 1.8; refs.armL.rotation.x = -0.5;
+    c.group.position.y = SEAT_Y + wt * 0.02;
+  } else if (v.kind === 'bj_weird') {
+    // 모니터 모자이크 + 방송 경고 깜빡임
+    const blink = 0.5 + 0.5 * Math.abs(Math.sin(S.tNow * 8));
+    try { seat.monGlowMat.color.setHex(0xb06bff); seat.monGlowMat.opacity = 0.35 + blink * 0.45; } catch (e) {}
+    refs.armR.rotation.x = -1.0 + Math.sin(S.tNow * 9) * 0.25; refs.armL.rotation.x = -0.7;
+    c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 6)) * 0.02;
+  } else if (v.kind === 'bj_noise') {
+    // 헤드셋 끼고 고개 폭풍 끄덕임
+    if (refs.headGrp) refs.headGrp.rotation.x = 0.1 + Math.abs(Math.sin(S.tNow * 10)) * 0.25;
+    refs.armR.rotation.x = -0.9 + Math.sin(S.tNow * 8) * 0.3; refs.armL.rotation.x = -0.5;
+    c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 8)) * 0.02;
+  } else if (v.kind === 'couple_annoy') {
+    // 토라진 표정으로 팔짱 + 들썩들썩
+    refs.armR.rotation.x = -1.05; refs.armL.rotation.x = -1.05; refs.armL.rotation.z = 0.35; refs.armR.rotation.z = -0.35;
+    if (refs.headGrp) refs.headGrp.rotation.y = Math.sin(S.tNow * 2.4) * 0.2;
+    c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 3.5)) * 0.015;
   }
   if (v.t <= 0) { villainFail(seat); return; }
 }
@@ -5976,6 +6304,7 @@ function angryFail(seat) {
   toast('😱 ' + seat.id + '번 진상 진정 실패! 멘탈 -1', 'bad', 1700);
   startLeaving(seat, 'angry');
   loseMental(1);
+  addUnhappy('angry_fail');
 }
 function calmInteract(seat) {
   const c = seat.customer;
@@ -6014,6 +6343,17 @@ function loseMental(n) {
   S.mental = Math.max(0, S.mental - n);
   updateHeartsHud(true);
   if (S.mental <= 0) endShift('fired');
+}
+/* v6.0.2 (#15931): 불만/실패 누적 압박 — 빌런 방치·미해결 민원·음식 환불·기다리다 나간 손님 등이 3회 쌓일 때마다 추가로 멘탈 -1! */
+function addUnhappy(why) {
+  if (S.mode !== 'playing') return;
+  S.unhappyN = (S.unhappyN || 0) + 1;
+  if (S.unhappyN >= 3) {
+    S.unhappyN = 0;
+    try { toast('😵 손님 불만이 쌓여서 멘탈 -1!', 'bad', 2200); } catch (e) {}
+    try { flash('red', 0.75); shakeStage(); } catch (e) {}
+    loseMental(1);
+  }
 }
 
 /* =========================================================
@@ -7293,19 +7633,29 @@ const CUT_LABEL_SEAT = '🚪 퇴실 컷!';
 function openIDModal(subject, ctx) {
   try { toastRoot.innerHTML = ''; } catch (e) {}
   S.modal = 'id';
-  S.idContext = ctx === 'seat' ? 'seat' : 'door';
+  // v6.0.2 (#15876): 'smoke' = 🚬 흡연실 미성년자 몰래 흡연 신분증 검사 (같은 #id-modal 재사용!)
+  S.idContext = ctx === 'seat' ? 'seat' : (ctx === 'smoke' ? 'smoke' : 'door');
   S.idGuest = subject;
+  S.idSmoke = (ctx === 'smoke') ? (subject.smoke || null) : null;
   S.idMax = S.cfg.idTime;
   S.idTimer = S.idMax;
   S.idTimedOut = false;
   const d = subject.data;
-  if (S.idContext === 'seat') {
+  if (S.idContext === 'smoke') {
+    $('idm-title').textContent = '🪪 흡연실 신분증 검사';
+    const ckEl = $('id-clock'); if (ckEl) ckEl.textContent = '🚬 흡연실';
+    $('btn-id-cut-lbl').textContent = '🚫 퇴짜!';
+    $('idm-rule').innerHTML = '흡연실 미성년자 의심! <b>2008.01.01 이전 출생</b> = 성인 · 미성년이면 <b>퇴짜(퇴실)!</b> 생년월일·얼굴·주소를 꼼꼼히 확인하세요!';
+    $('id-claim-name').textContent = d.claimedName + ' (어… 성인이에요!)';
+  } else if (S.idContext === 'seat') {
     $('idm-title').textContent = '🪪 야간 신분증 검사 — ' + subject.seat.id + '번석';
+    const ckEl = $('id-clock'); if (ckEl) ckEl.textContent = '22:00';
     $('btn-id-cut-lbl').textContent = CUT_LABEL_SEAT;
     $('idm-rule').innerHTML = '22:00 지났어요! <b>안 나간 손님 전수 검사</b> · <b>2008.01.01 이전 출생</b> = 성인 · 미성년/위조면 <b>퇴실 컷!</b>';
     $('id-claim-name').textContent = d.claimedName + ' (안 나갈래요)';
   } else {
     $('idm-title').textContent = '🪪 신분증 검사 — 22:00 야간 컷';
+    const ckEl = $('id-clock'); if (ckEl) ckEl.textContent = '22:00';
     $('btn-id-cut-lbl').textContent = CUT_LABEL_DOOR;
     $('idm-rule').innerHTML = '2027년 기준 <b>성인 = 2008.01.01 이전 출생</b> · <b>사진 ↔ 실제 얼굴</b>·이름 불일치면 <b>입장 컷!</b>';
     $('id-claim-name').textContent = d.claimedName;
@@ -7327,6 +7677,7 @@ function openIDModal(subject, ctx) {
 function closeIDModal() {
   S.modal = null;
   S.idGuest = null;
+  S.idSmoke = null;
   idModalEl.classList.add('hidden');
 }
 function decideID(pass, timedOut) {
@@ -7334,8 +7685,25 @@ function decideID(pass, timedOut) {
   if (!subj) return;
   const ctx = S.idContext;
   const d = subj.data;
+  const svSmoke = S.idSmoke;
   closeIDModal();
   S.stats.idChecks++;
+  // v6.0.2 (#15876): 🚬 흡연실 미성년자 — 생년월일 확인 후 [🚫 퇴짜!]면 적발(+₩3,000 · 입구로 퇴장!)
+  if (ctx === 'smoke') {
+    if (pass === false) {
+      S.stats.idCorrect++;
+      try { Sound.stamp(); Sound.alarm(); } catch (e) {}
+      const sv = svSmoke || SmokeRoom.active.find(function (x) { return x.kind === 'smoke_minor'; });
+      smokeMinorCaught(sv);
+    } else {
+      S.stats.idWrong++;
+      try { Sound.fail(); } catch (e) {}
+      toast(timedOut ? '⏰ 시간 초과! 미성년자 흡연자를 그냥 보내줬다... 멘탈 -1' : '😤 미성년자 흡연자를 성인으로 통과시켰다! 멘탈 -1', 'bad', 1800);
+      loseMental(1);
+      addUnhappy('smoke_minor_pass');
+    }
+    return;
+  }
   const correct = (pass === d.correctPass);
   if (ctx === 'seat') { decideSeatID(subj, pass, correct, timedOut); return; }
   const g = subj;
@@ -7416,7 +7784,7 @@ function updateIDTimer(dt) {
   $('id-timer-fill').style.width = (ratio * 100).toFixed(1) + '%';
   if (S.idTimer <= 0) {
     S.idTimedOut = true;
-    toast('⏰ 시간 초과! 그냥 들여보냈다...', 'bad', 1300);
+    if (S.idContext !== 'smoke') toast('⏰ 시간 초과! 그냥 들여보냈다...', 'bad', 1300);
     decideID(true, true);
   }
 }
@@ -7821,13 +8189,14 @@ function startRun(day) {
   S._endlessCarry = null;
   S.tips = 0; S.combo = 0; S.maxCombo = 0;
   S.stats = freshStats();
+  S.stressT = 0; S.stressNeed = rnd(18, 22); S.unhappyN = 0;   // v6.0.2 (#15931): 멘탈 압박 타이머·불만 누적 초기화
   S.orderSeq = 0; S.guestSeq = 0; S.custSeq = 0;
   S.orders = []; S.guests = []; S.leavers = []; S.angries = 0;
   S.villainBag = []; S.kidPenetrationMax = 0;
   _wdT = 0;
   // v6.0: 💨 먼지 · ⚡ 부스터 · 🚬 흡연실 · 🍿 스낵 초기화
   S.dust = []; S.boostT = 0; S.boostFxT = 0; Dust.timer = rnd(16, 24); Dust.seq = 0;
-  SmokeRoom.nextT = rnd(44, 72);
+  SmokeRoom.nextT = rnd(35, 55);
   try { Snack.active = false; Snack.order = null; Snack.phase = 'idle'; if (snackModalEl) snackModalEl.classList.add('hidden'); } catch (e) {}
   try { clearSmokeRoomRuntime(); } catch (e) {}
   S.endReason = ''; S.result = null;
@@ -7841,7 +8210,7 @@ function startRun(day) {
   Unlock.load(); applyAllSeatLocks();
   clearAllEntities();
   spawnHiredStaff();
-  try { spawnSmokeSmoker(); SmokeRoom.nextT = rnd(44, 72); } catch (e) {}   // v6.0: 🚬 흡연실 상시 흡연 손님 + 발생 타이머
+  try { spawnSmokeSmoker(); SmokeRoom.nextT = rnd(35, 55); } catch (e) {}   // v6.0: 🚬 흡연실 상시 흡연 손님 + 발생 타이머 (v6.0.2 35~55초)
   if (W.cutSign) W.cutSign.visible = false;
   const bn = $('curfew-banner'); if (bn) { bn.classList.add('hidden'); bn.classList.remove('out'); }
   cam.mode = 'follow'; cam.manual = false;
@@ -8080,9 +8449,12 @@ function endShift(reason) {
     const w = Math.max(0, Math.round(d.wage || 0));
     if (w > 0) { wages.push({ id: d.id, name: d.name, icon: d.icon, wage: w }); totalWage += w; }
   });
-  const deduction = foodCost + totalWage;
+  // v6.0.2 (#15865): 음식이 늦어 환불한 금액도 일일 마감에서 차감 (멘탈 하트 차감 없음)
+  const refundTotal = Math.max(0, Math.round(S.stats.refunds || 0));
+  const refundCount = S.stats.refundCount || 0;
+  const deduction = foodCost + totalWage + refundTotal;
   const wageShort = deduction > gross;
-  const total = Math.max(0, gross - deduction);   // 최종 마감 금액(순수령액) = 총수입 - 재료 원가 20% - 직원 일급 (최저 ₩0 하한)
+  const total = Math.max(0, gross - deduction);   // 최종 마감 금액(순수령액) = 총수입 - 재료 원가 20% - 직원 일급 - 음식 환불 (최저 ₩0 하한)
   // v5: 오늘 수령액을 누적 지갑에 적립 (상점에서 직원 고용!)
   const prevWallet = Wallet.get();
   const walletNow = Wallet.add(total);
@@ -8101,7 +8473,7 @@ function endShift(reason) {
   if (reason === 'done') store.set(K.BEST_DAY, Math.max(prevBestDay, S.day));
   store.set(K.TOTAL_PAY, prevTotal + total);
 
-  S.result = { base, tipsTotal, pcRev, idBonus, calmBonus, cleanBonus, dustBonus, nightBonus: nightBonusVal, nightPenalty, gross: gross, foodRev: foodRev, foodCost: foodCost, wage: totalWage, wages: wages, wageShort: wageShort, short: wageShort, total: total, hourly: hourly, stars: stars, perf: perf, isNew: isNew, worked: worked, acc: acc, wallet: walletNow, prevWallet: prevWallet };
+  S.result = { base, tipsTotal, pcRev, idBonus, calmBonus, cleanBonus, dustBonus, nightBonus: nightBonusVal, nightPenalty, gross: gross, foodRev: foodRev, foodCost: foodCost, refunds: refundTotal, refundCount: refundCount, wage: totalWage, wages: wages, wageShort: wageShort, short: wageShort, total: total, hourly: hourly, stars: stars, perf: perf, isNew: isNew, worked: worked, acc: acc, wallet: walletNow, prevWallet: prevWallet };
 
   function row(label, sub, val, cls) {
     return '<div class="receipt-line' + (cls ? ' ' + cls : '') + '"><span class="lbl">' + label + '<small>' + sub + '</small></span><span class="val">' + val + '</span></div>';
@@ -8118,11 +8490,14 @@ function endShift(reason) {
   if (S.stats.complaints || S.stats.complaintTip || S.stats.complaintMissed) {
     lines += row('민원 해결 수당', '해결 ' + (S.stats.complaints || 0) + '건' + ((S.stats.complaintMissed || 0) ? ' · 방치 ' + S.stats.complaintMissed + '건(멘탈 -)' : '') + ' · 민원 3건마다 멘탈 +1', '+' + fmtWon(S.stats.complaintTip || 0));
   }
-  if (S.stats.staffCooks || S.stats.staffServed || S.stats.staffCleaned || S.stats.mgrChecks) {
-    lines += row('직원 근무 실적', '조리알바 ' + (S.stats.staffCooks || 0) + '건 · 청소알바 청소 ' + (S.stats.staffCleaned || 0) + '·서빙 ' + (S.stats.staffServed || 0) + '건 · 매니저 검사 ' + (S.stats.mgrChecks || 0) + '건', '고용 완료');
+  if (S.stats.staffCooks || S.stats.staffServed || S.stats.staffCleaned || S.stats.mgrChecks || S.stats.secCalmed || S.stats.techFixed || S.stats.cashierServed) {
+    lines += row('직원 근무 실적', '조리알바 ' + (S.stats.staffCooks || 0) + '건 · 청소알바 청소 ' + (S.stats.staffCleaned || 0) + '·서빙 ' + (S.stats.staffServed || 0) + '건 · 매니저 검사 ' + (S.stats.mgrChecks || 0) + '건' + ((S.stats.secCalmed || 0) ? ' · 보안알바 진압 ' + S.stats.secCalmed + '건' : '') + ((S.stats.techFixed || 0) ? ' · 수리기사 수리 ' + S.stats.techFixed + '건' : '') + ((S.stats.cashierServed || 0) ? ' · 캐셔 서빙 ' + S.stats.cashierServed + '건' : ''), '고용 완료');
   }
   // v5.6: 차감 내역 — 재료 원가 20% · 직원 일급 지급 (빨간 마이너스 금액으로 한눈에!)
   lines += row('재료 원가 (라면·음료 -20%)', '식음료 판매 ' + fmtWon(foodRev) + ' × 20% · 라면·짜파게티·치킨마요·소떡소떡·음료 등 모든 메뉴 판매액 기준', '-' + fmtWon(foodCost), 'minus');
+  if (refundTotal > 0) {
+    lines += row('음식 환불', '음식이 늦어 손님에게 메뉴값 환불 ' + refundCount + '건 · 화나서 나간 손님 0명(멘탈 하트 차감 없음!)', '-' + fmtWon(refundTotal), 'minus');
+  }
   {
     let wDetail;
     if (wages.length) wDetail = wages.map(function (w) { return w.icon + ' ' + w.name + ' ' + fmtWon(w.wage); }).join(' · ') + ' · ' + MIN_WAGE_NOTE + ' (3h·4h·5h 파트)';
@@ -8130,7 +8505,7 @@ function endShift(reason) {
     if (wageShort) wDetail += ' · 오늘 수입이 부족해 최저 ₩0까지만 차감!';
     lines += row('직원 일급 지급', wDetail, '-' + fmtWon(totalWage), 'minus');
   }
-  lines += row('보유 자금(지갑)', '지난 지갑 ' + fmtWon(prevWallet) + ' + 오늘 수령액(원가·일급 차감 후) → 상점에서 직원 고용!', '💰 ' + fmtWon(walletNow));
+  lines += row('보유 자금(지갑)', '지난 지갑 ' + fmtWon(prevWallet) + ' + 오늘 수령액(원가·일급·환불 차감 후) → 상점에서 직원 고용!', '💰 ' + fmtWon(walletNow));
   if (cfg.isEndless && reason === 'fired') {
     lines += row('♾️ 무한 모드 최종 기록', '도달 ' + S.day + '일차에서 멘탈 0 · 이번 판 ' + fmtWon(total) + ' · 누적 지갑 ' + fmtWon(walletNow), '🌙 ' + S.day + '일차');
   }
@@ -9275,6 +9650,114 @@ function vilSetupNew(kind, v) {
     }, function () { vilHint('타이밍 놓쳤다! 초록 존에서 눌러!'); });
     return;
   }
+  // ---- v6.0.2 (#15910): 📹 BJ 방송 빌런 4종 ----
+  if (kind === 'bj_dance') {
+    vilTwoStep('bj_dance', ['🎵 음악 정지!', '🙅 제지 — 방송은 조용히!'], '🎵 음악 정지!', '“별풍선 감사합니당!!” 갑자기 막춤! 먼저 [🎵 음악 정지!]를 누르자!', '🙅 제지 — 방송은 조용히!', 'BJ: “…앗, 죄송합니다!” — 막춤 제지 완료!', '<div class="vn-big" id="vn-big">📹🕺</div>');
+    return;
+  }
+  if (kind === 'bj_throw') {
+    Vil.outside = 0; Vil.need = 3;
+    vilStepsSet(['던진 캔·흘린 음료 3곳 치우기']);
+    vilStage('<div class="vil-new"><div class="vn-grid3">' +
+      '<button class="vn-spill" type="button"><i>🥫</i><b>던진 캔 1</b></button>' +
+      '<button class="vn-spill" type="button"><i>🥫</i><b>던진 캔 2</b></button>' +
+      '<button class="vn-spill" type="button"><i>💧</i><b>흘린 음료</b></button></div>' +
+      '<div class="vn-count" id="vn-count">남은 쓰레기 3곳</div></div>');
+    vilHint('음료수를 먹고 캔을 팽팽 던졌다! 3곳을 하나씩 탭해서 치우자!');
+    const bsp = document.querySelectorAll('#vil-stage .vn-spill');
+    for (let i = 0; i < bsp.length; i++) bsp[i].addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done || this.classList.contains('gone')) return;
+      this.classList.add('gone'); Vil.outside++;
+      try { Sound.plop(); Sound.clean(); } catch (er) {}
+      const c = $('vn-count'); if (c) c.textContent = '남은 쓰레기 ' + Math.max(0, 3 - Vil.outside) + '곳';
+      vilStep(Math.min(1, Vil.outside));
+      if (Vil.outside >= 3) { try { Sound.ding(); } catch (er) {} vilSuccess(); }
+      else vilHint('치웠다! (' + Vil.outside + '/3) 나머지도 탭해서 치우자!');
+    }, { passive: false });
+    return;
+  }
+  if (kind === 'bj_weird') {
+    vilStepsSet(['📺 방송 경고 ✕ 송출 종료 3연타!']);
+    let bblocks = '';
+    const bpal = ['#8d919e', '#b7bac6', '#5c6070', '#b06bff', '#ffc1e6', '#d9539f', '#6f7380', '#e6e8f0'];
+    for (let i = 0; i < 48; i++) bblocks += '<i style="background:' + bpal[(i * 5 + ((i / 8) | 0) * 3) % bpal.length] + '"></i>';
+    vilStage(
+      '<div class="vil-adult">' +
+        '<div class="va-screen">' +
+          '<div class="va-badge">📺 이상한 방송 송출 감지!</div>' +
+          '<div class="va-mosaic" id="va-mosaic" aria-label="모자이크 처리된 방송 화면">' + bblocks + '</div>' +
+          '<div class="va-foot">🔒 방송 송출 차단 필요</div>' +
+        '</div>' +
+        '<div class="va-dots" id="va-dots"><i></i><i></i><i></i></div>' +
+        '<button class="rp-btn va-btn" type="button" id="va-btn">✕ 방송 송출 종료</button>' +
+      '</div>'
+    );
+    vilHint('이상한 방송이 송출되고 있다! [✕ 방송 송출 종료]를 3번 연속으로 눌러 끄자!');
+    const bwb = $('va-btn');
+    if (bwb) bwb.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done || (Vil.kind !== 'adult_tab' && Vil.kind !== 'bj_weird')) return;
+      const now = performance.now();
+      if (Vil.taps > 0 && now - Vil.lastTap > 1600) Vil.taps = 0;
+      Vil.lastTap = now; Vil.taps++;
+      try { Sound.alarm(); } catch (er) {}
+      const dots = document.querySelectorAll('#va-dots i');
+      for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('on', i < Vil.taps);
+      const m = $('va-mosaic'); if (m) { m.classList.remove('shaking'); void m.offsetWidth; m.classList.add('shaking'); }
+      if (Vil.taps >= 3) { vilStep(1); try { Sound.ding(); } catch (er) {} vilSuccess(); return; }
+      vilHint('좋아! 이어서 ✕ 방송 송출 종료! (' + Vil.taps + '/3 연속)');
+    }, { passive: false });
+    return;
+  }
+  if (kind === 'bj_noise') {
+    Vil.taps = 0; Vil.lastTap = 0; Vil.need = 3;
+    vilStepsSet(['🔉 볼륨 3단계 낮추기']);
+    vilStage('<div class="vil-new"><div class="vn-vol" id="vn-vol"><i class="on"></i><i class="on"></i><i class="on"></i></div><div class="vn-count" id="vn-count">“구독 좋아요 알림설정!!” 볼륨 최대! 0 / 3</div>' +
+      '<button class="rp-btn vn-btn" type="button" id="vn-tap">🔉 볼륨 낮추기!</button></div>');
+    vilHint('BJ가 방송 소리를 최대로 틀었다! [🔉 볼륨 낮추기!]를 3번 눌러 줄이자!');
+    const bnb = $('vn-tap');
+    if (bnb) bnb.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done || Vil.kind !== 'bj_noise' || Vil.taps >= 3) return;
+      Vil.taps++;
+      try { Sound.tap(); } catch (er) {}
+      const bars = document.querySelectorAll('#vn-vol i');
+      for (let i = 0; i < bars.length; i++) bars[i].classList.toggle('on', i < (3 - Vil.taps));
+      const c = $('vn-count'); if (c) c.textContent = Vil.taps >= 3 ? '볼륨 0 — 방송 소리 꺼짐!' : '볼륨 낮추는 중! ' + Vil.taps + ' / 3';
+      vilStep(Vil.taps);
+      if (Vil.taps >= 3) { try { Sound.calmDone(); } catch (er) {} vilSuccess(); }
+      else vilHint('조금 더 줄이자! (' + Vil.taps + '/3)');
+    }, { passive: false });
+    return;
+  }
+  // ---- v6.0.2 (#15910): 💑 커플 빌런 — “그냥 기분이 나쁨” · 💔 정숙·자리 안내 2연타 ----
+  if (kind === 'couple_annoy') {
+    Vil.taps = 0; Vil.need = 2;
+    vilStepsSet(['💔 정숙 안내!', '🪑 자리 안내!']);
+    vilStage('<div class="vil-new"><div class="vn-big" id="vn-big">💑💕</div><div class="vn-count" id="vn-count">“그냥 기분이 나쁨” · 정숙·자리 안내 0 / 2</div>' +
+      '<button class="rp-btn vn-btn" type="button" id="vn-step">💔 정숙 안내!</button></div>');
+    vilHint('나란히 앉아 하트를 둥둥 띄우며 “그냥 기분이 나쁨”! [💔 정숙 안내!] → [🪑 자리 안내!] 2연타로 눈치를 챙기게 하자!');
+    const cbb = $('vn-step');
+    if (cbb) cbb.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done || Vil.kind !== 'couple_annoy') return;
+      Vil.taps++;
+      if (Vil.taps === 1) {
+        try { Sound.calmTick(); } catch (er) {}
+        cbb.textContent = '🪑 자리 안내!';
+        const bg = $('vn-big'); if (bg) bg.textContent = '💔';
+        const cc = $('vn-count'); if (cc) cc.textContent = '정숙 안내 완료! 이제 자리 안내! 1 / 2';
+        vilStep(1); vilHint('“두 분~ 조용히 해주세요!” — 이제 [🪑 자리 안내!]를 눌러 눈치를 챙기게 하자!');
+      } else {
+        try { Sound.ding(); Sound.calmDone(); } catch (er) {}
+        const bg = $('vn-big'); if (bg) bg.textContent = '✨';
+        const cc = $('vn-count'); if (cc) cc.textContent = '눈치 챙김 완료! (+기분 회복)';
+        vilStep(2); vilSuccess();
+      }
+    }, { passive: false });
+    return;
+  }
   if (kind === 'smoke_butt' || kind === 'smoke_door' || kind === 'smoke_minor') { vilSetupSmoke(kind); return; }
   vilStepsSet(['대응하기']);
   vilStage('<div class="vil-new"><div class="vn-count">빌런을 정리하자!</div></div>');
@@ -9368,6 +9851,7 @@ function smokeVillainFail(sv) {
   shakeStage(); flash('red', 1);
   toast('😱 흡연실 [' + def.name + '] 대응 실패! 멘탈 -1', 'bad', 1900);
   loseMental(1);
+  addUnhappy('smoke_fail');
 }
 function updateSmokeRoom(dt) {
   if (!W.smoke) return;
@@ -9397,10 +9881,49 @@ function updateSmokeRoom(dt) {
   if (S.cfg && S.cfg.isKid) return;   // v6.0.1: 🧒 잼민이 모드 — 빌런은 잼민이 패밀리 6종만!
   if (SmokeRoom.nextT <= 0) return;   // startRun에서 예약
   SmokeRoom.nextT -= dt;
-  if (SmokeRoom.nextT <= 0) { SmokeRoom.nextT = rnd(55, 90); if (S.mode === 'playing') spawnSmokeVillain(); }
+  if (SmokeRoom.nextT <= 0) { SmokeRoom.nextT = rnd(35, 55); if (S.mode === 'playing') spawnSmokeVillain(); }
+}
+function smokeMinorCaught(sv) {
+  if (!sv) return;
+  const i = SmokeRoom.active.indexOf(sv); if (i >= 0) SmokeRoom.active.splice(i, 1);
+  setBubble('smoke_' + sv.id, null);
+  // 입구로 쫓아내기 — 기존 퇴장 워커(S.leavers)로 입구까지 걸어가게!
+  try {
+    const g = sv.group;
+    if (g && g.parent) {
+      const path = findPath(sv.x, sv.z, L.doorSpawn.x, L.doorSpawn.z);
+      if (path && path.length) path.push({ x: L.doorSpawn.x, z: L.doorSpawn.z }); else path.push({ x: L.doorSpawn.x, z: L.doorSpawn.z });
+      S.leavers.push({ x: sv.x, z: sv.z, yaw: 0, phase: rnd(0, 6), group: g, refs: g.userData.refs, path: path, leaveSpeed: 2.6, _smokeMinor: true });
+      sv.group = null;
+    }
+  } catch (e) {}
+  S.stats.calmed = (S.stats.calmed || 0) + 1;
+  S.stats.smokeCalmed = (S.stats.smokeCalmed || 0) + 1;
+  S.stats.smokeMinor = (S.stats.smokeMinor || 0) + 1;
+  S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo || 0); updateComboHud();
+  try { Sound.calmDone(); Sound.coin(); } catch (e) {}
+  flash('gold', 0.8);
+  spawnFloat('✨ 미성년자 적발! +₩3,000', [sv.x, 1.6, sv.z], '#7dffc4', 1.25);
+  toast('🚨 미성년자 흡연 적발! 퇴실 완료! +₩3,000 · 🔥 ' + S.combo + '콤보', 'gold', 2500);
+}
+function smokeMinorData() {
+  const birth = { y: rndInt(2009, 2011), m: rndInt(1, 12), d: rndInt(1, 28) };
+  const addr = randomAddress();
+  const look = makeKidLookV6();
+  const claimedName = pick(SURNAMES) + pick(GIVEN);
+  const backDigit = Math.random() < 0.5 ? 3 : 4;
+  return { type: 'minor', kid: true, look: look, claimedName: claimedName, idName: claimedName, photoLook: cloneLook(look), birth: birth, idNum: idNumberStr(birth, backDigit), addr: addr.text, seal: addr.seal, region: addr.region, city: addr.city, correctPass: false };
+}
+function openSmokeMinorID(sv) {
+  if (S.mode !== 'playing' || S.modal || !sv) return;
+  try { closePosDrawer(); toastRoot.innerHTML = ''; } catch (e) {}
+  try { Sound.unlock(); Sound.ui(); } catch (e) {}
+  if (!sv._idData) sv._idData = smokeMinorData();
+  openIDModal({ data: sv._idData, x: sv.x, z: sv.z, smoke: sv }, 'smoke');
 }
 function openSmokeVillainModal(sv) {
   if (S.mode !== 'playing' || S.modal || !sv) return;
+  if (sv.kind === 'smoke_minor') { openSmokeMinorID(sv); return; }   // v6.0.2 (#15876): 흡연실 미성년자는 신분증 검사 모달로!
   try { closePosDrawer(); toastRoot.innerHTML = ''; } catch (e) {}
   try { Sound.unlock(); Sound.ui(); } catch (e) {}
   if (Vil.timer) { clearTimeout(Vil.timer); Vil.timer = null; }
@@ -9420,7 +9943,8 @@ function smokeTap() {
   const sv = SmokeRoom.active[0];
   if (!smokeRoomNear()) { toast('🚬 흡연실 안으로 들어가서 대응하세요! (로비 쪽 문으로 입장)', '', 1500); return; }
   try { Sound.unlock(); Sound.tap(); } catch (e) {}
-  openSmokeVillainModal(sv);
+  if (sv.kind === 'smoke_minor') openSmokeMinorID(sv);
+  else openSmokeVillainModal(sv);
 }
 
 /* =========================================================
@@ -9509,11 +10033,11 @@ function updateVillainMini(dt) {
     const n = $(Vil.kind === 'game_tilt' ? 'vt-needle' : (Vil.kind === 'running_kid' ? 'vk-needle' : 'vn-needle'));
     if (n) n.style.left = (Vil.needle * 100).toFixed(1) + '%';
   }
-  if (Vil.kind === 'adult_tab' && Vil.taps > 0 && performance.now() - Vil.lastTap > 1600) {
+  if ((Vil.kind === 'adult_tab' || Vil.kind === 'bj_weird') && Vil.taps > 0 && performance.now() - Vil.lastTap > 1600) {
     Vil.taps = 0;
     const dots = document.querySelectorAll('#va-dots i');
     for (let i = 0; i < dots.length; i++) dots[i].classList.remove('on');
-    if (!Vil.done) vilHint('연속이 끊겼다! [✕ 강제 종료]를 처음부터 3번 연속으로!');
+    if (!Vil.done) vilHint('연속이 끊겼다! 방송 종료를 처음부터 3번 연속으로!');
   }
 }
 

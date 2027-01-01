@@ -588,6 +588,11 @@ button { font-family: inherit; color: inherit; border: 0; background: none; curs
 #pos-bar.has-order #pos-bar-btn { border-color: rgba(61, 255, 162, .75); }
 #pos-bar.has-comp #pos-bar-btn { border-color: rgba(255, 77, 94, .9); box-shadow: 0 6px 18px rgba(0, 0, 0, .5), 0 0 14px rgba(255, 77, 94, .5); }
 #pos-bar.has-comp .posb-count { color: #ffd1d8; }
+/* v6.0.2 (#15931): 민원 4건 이상 폭주 경고 — 빨간 펄스 */
+#pos-bar.comp-alert #pos-bar-btn { border-color: #ff2d44; background: linear-gradient(180deg, rgba(72, 10, 20, .96), rgba(36, 6, 12, .96)); box-shadow: 0 6px 18px rgba(0, 0, 0, .5), 0 0 22px rgba(255, 45, 68, .9); animation: compPulse .55s ease-in-out infinite alternate; }
+#pos-bar.comp-alert .posb-count { color: #ff9aa6; font-weight: 800; }
+#pos-bar.comp-alert .posb-ico { animation: posNewBlink .4s steps(2, end) infinite; }
+@keyframes compPulse { from { transform: scale(1); } to { transform: scale(1.045); } }
 .posb-new { font-family: var(--font-title); font-size: 10px; color: #2a0806; background: linear-gradient(180deg, #ffe66b, #ffb52e); border-radius: 8px; padding: 1px 5px; animation: posNewBlink .45s steps(2, end) infinite; }
 @keyframes posNewBlink { from { opacity: 1; } to { opacity: .25; } }
 #pos-bar.flash #pos-bar-btn { animation: posBarPop .35s cubic-bezier(.2, 1.6, .4, 1); }
