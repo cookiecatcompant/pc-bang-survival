@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PC방에서 살아남기 v5.5 · 오프라인 단일 번들. v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<!-- PC방에서 살아남기 v5.5.1 · 오프라인 단일 번들. v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 근무 시간 18:00~23:00(600초) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
 <html lang="ko" data-wide>
 <head>
   <meta charset="UTF-8" />
@@ -26,9 +26,9 @@
       </div>
       <div class="shift-box">
         <div class="shift-row">
-          <span id="hud-clock" class="clock">21:30</span>
+          <span id="hud-clock" class="clock">18:00</span>
           <span id="hud-phase" class="phase-tag free">자유입장</span>
-          <span id="hud-time" class="time">3:00</span>
+          <span id="hud-time" class="time">10:00</span>
         </div>
         <div class="shift-bar"><i id="shift-fill"></i></div>
         <div class="shift-scale" id="shift-scale">⏱ 2분 = 1시간 · PC 이용료 ₩1,500/h</div>
@@ -100,9 +100,9 @@
   <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
   <div id="title-screen" class="screen home-screen">
     <div class="title-inner home-inner">
-      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.5</div>
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.5.1</div>
       <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
-      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 5종 · 🪑 좌석 확장</p>
+      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 5종 · 🥷 몰래 잼민이 · 🪑 좌석 확장</p>
       <div class="home-chips">
         <div class="hchip"><small>최고 일차</small><b id="t-best-day">0일차</b></div>
         <div class="hchip"><small>누적 보유금</small><b id="t-total">₩0</b></div>
@@ -127,11 +127,12 @@
         <button id="guide-close" class="shop-close" type="button" aria-label="닫기">✕</button>
       </div>
       <div class="guide-list">
+        <div class="gstep"><b>🕕 근무 시간 18:00 ~ 23:00</b><span>오후 6시 출근, 밤 11시 퇴근! 현실 2분 = 게임 1시간이라 하루 풀근무는 10분(600초), 언제든 🏁 조기정산으로 마감할 수 있어요. 10시가 되면 퇴실 방송 + 신분증 검사!</span></div>
         <div class="gstep"><b>🕹️ 동적 조이스틱</b><span>화면 아무 곳이나 누르고 드래그하면 그 자리에 조이스틱이 생겨요. 짧은 탭으로는 이동하지 않아요!</span></div>
         <div class="gstep"><b>🍳 직접 조리</b><span>카운터 POS에서 주문 확인 → 조리실 가스레인지 앞에서 물 붓기·재료·불 끄기! 음료는 꾹 눌러 빠르게 따르기!</span></div>
         <div class="gstep"><b>🛠️ 직접 수리</b><span>민원이 오면 해당 좌석으로 가서 🛠️ 수리! 재부팅·장비교체·에어컨·소음주의·영수증 미니게임.</span></div>
         <div class="gstep"><b>🪪 22:00 신분증 검사</b><span>10시 방송 후 안 나간 손님 전수 검사! 2008.01.01 이전 출생 = 성인, 미성년·위조는 입장/퇴실 컷!</span></div>
-        <div class="gstep"><b>🤡 진상 빌런 5종</b><span>아줌마 외부 음식 · 키보드 난장판 · 게임 데타 · 유해 사이트(모자이크) · 잼민이 질주! 가까이 가서 대응 버튼으로 직접 미니게임을 해결하면 보너스 +₩2,000!</span></div>
+        <div class="gstep"><b>🤡 진상 빌런 5종</b><span>아줌마 외부 음식 · 키보드 난장판 · 게임 데타 · 유해 사이트(모자이크) · 잼민이 질주! 가까이 가서 대응 버튼으로 직접 미니게임을 해결하면 보너스 +₩2,000!<br /><b>🥷 몰래 들어온 잼민이</b> — 밤 10시 이후엔 잼민이 빌런이 희귀 이스터에그로 변장해 몰래 들어와요! 현장 적발 시 <b>단속 보너스 +₩3,000</b> + 입구로 퇴장!</span></div>
         <div class="gstep"><b>🪑 좌석 확장</b><span>1일차엔 A열(1~5번) 5석만 오픈! 🏪 상점·확장 탭에서 B열(6~10번)·C열(11~17번)·D열(18~24번)을 넓혀 24석 만석 PC방으로 키워요!</span></div>
       </div>
       <button id="guide-ok" class="btn btn-primary guide-ok" type="button">알겠어요!</button>
@@ -278,7 +279,7 @@
     <div class="settle-wrap">
       <div class="receipt" id="receipt">
         <div class="receipt-head">〈오늘 알바 정산표〉</div>
-        <div class="receipt-day" id="receipt-day">DAY 1 · 교대 180초 = 게임 1시간 30분</div>
+        <div class="receipt-day" id="receipt-day">DAY 1 · 교대 600초 = 게임 18:00~23:00 (2분=1시간)</div>
         <div id="receipt-lines"></div>
         <div class="receipt-total"><span class="lbl">오늘 총 수령액</span><span class="val" id="receipt-total">₩0</span></div>
         <div class="receipt-sub" id="receipt-hourly">환산 시급 ₩0 / h</div>

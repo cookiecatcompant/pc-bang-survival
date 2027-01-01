@@ -1,5 +1,8 @@
 /* =========================================================
-   PC방에서 살아남기 — v5.5 (오프라인 단일 번들 · 손도면 24석 매장)
+   PC방에서 살아남기 — v5.5.1 (오프라인 단일 번들 · 손도면 24석 매장)
+   v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' — 22시 이후 잼민이가 뽑히면 약 28% 확률로만 등장(나머지는 다른 성인 빌런 재추첨)
+         · 검정 비니 변장(3D·2D) + 전용 대사 + '🛑 퇴실! 몰래 잼민이!' 미니게임 → 스탬프 '현장 적발! 퇴실 완료!' + 단속 보너스 +₩3,000 → 원래 자리가 아닌 입구(문)로 쪼르르 퇴장!
+         · 🕕 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 600초 · 2분=1시간 유지) · 22:00 야간 단속 방송 · 23:00 퇴근 정산 · HUD 배지 '자유입장 / 야간 단속'
    v5.5: 🤡 신규 진상 빌런 5종 순환 등장 — 아줌마 외부 음식(🍱) · 키보드 난장판(⌨️) · 게임 데타(🎮)
          · 유해 사이트(PG 안전 모자이크 🚨) · 잼민이 뛰어 다니기(🏃 작은 R6가 통로 질주) + 각각 직접 대응 미니게임!
          · 진상 빈도 추가 하향(첫 등장 62→74초, 간격 50→62초, 동시 2명 Day6부터)
@@ -481,7 +484,8 @@ const MENU = [
 ];
 const MENU_BY_ID = {};
 MENU.forEach(function (m) { MENU_BY_ID[m.id] = m; });
-const TIME_SCALE = { secPerGameMin: 2, secPerGameHour: 120, startMin: 21 * 60 + 30, nightMin: 22 * 60, pcRatePerHour: 1500 };
+// v5.5.1: 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 600초) · 22:00 야간 단속 · 현실 2분 = 게임 1시간
+const TIME_SCALE = { secPerGameMin: 2, secPerGameHour: 120, startMin: 18 * 60, endMin: 23 * 60, nightMin: 22 * 60, pcRatePerHour: 1500 };
 
 // '이마을' 시그니처 룩: 로블록스 R6 6블록 · 노란-탠 피부 · 민머리 · 검은 상의(#1C1F26) · 파란 바지(#2563C9)
 const MAEUL = {
@@ -551,7 +555,7 @@ function randomAddress() {
 function cloneLook(l) {
   return {
     skin: l.skin, hairStyle: l.hairStyle, hairHex: l.hairHex, hairName: l.hairName,
-    capHex: l.capHex, capName: l.capName, glasses: l.glasses, beard: l.beard, mole: l.mole,
+    capHex: l.capHex, capName: l.capName, beanieHex: l.beanieHex, glasses: l.glasses, beard: l.beard, mole: l.mole,
     eyes: l.eyes, brow: l.brow, mouth: l.mouth, shirtHex: l.shirtHex, pantsHex: l.pantsHex
   };
 }
@@ -661,14 +665,15 @@ function makeGuestData(cfg) {
 }
 
 function dayConfig(day) {
-  // v4 시간 스케일: 현실 120초(2분) = PC방 1시간 · 교대는 21:30 시작
-  // Day1 = 180초(게임 1시간 30분: 21:30~23:00 · 22:00 야간 방송 포함), 날마다 30초씩 증가(최대 300초)
+  // v5.5.1 시간 스케일: 현실 120초(2분) = PC방 1시간 · 근무 시간은 매일 18:00 ~ 23:00 (게임 5시간)
+  // 1일차 풀근무 = 600초(10분) · 22:00 야간 단속 방송 포함 · 언제든 우측 조기정산으로 마감 가능
   return {
     startMin: TIME_SCALE.startMin,
+    endMin: TIME_SCALE.endMin,
     nightMin: TIME_SCALE.nightMin,
     secPerGameMin: TIME_SCALE.secPerGameMin,
     pcRatePerHour: TIME_SCALE.pcRatePerHour,
-    shiftLen: Math.min(300, 180 + (day - 1) * 30),
+    shiftLen: (TIME_SCALE.endMin - TIME_SCALE.startMin) * TIME_SCALE.secPerGameMin,
     mentalMax: Math.min(5, 3 + Math.floor((day - 1) / 2)),
     guestInterval: Math.max(8.5, 21 - (day - 1) * 1.8),
     // v5.3: 손님 인내심 전반 ×1.6~1.8 (음식 주문 +70% · 민원/수리 +75% · 신분증 +60%)
@@ -1826,7 +1831,7 @@ function drawHeadFront(g, x, y, s, look, mood, round) {
 
   // ---- 앞머리 ----
   const hs = look.hairStyle || 'bald';
-  if (!look.capHex && hs !== 'bald') {
+  if (!look.capHex && !look.beanieHex && hs !== 'bald') {
     g.fillStyle = hairHex;
     const top = y - s * 0.03;
     if (hs === 'short') {
@@ -2208,6 +2213,15 @@ function buildChar(look, opts) {
     btn.position.set(0, HEAD + 0.075, 0); headGrp.add(btn);
     const patch = new T.Mesh(makeRoundedBoxGeometry(0.14, 0.075, 0.03, 0.012, 2), lambert(0xffffff));
     patch.position.set(0, HEAD * 0.86, HEAD / 2 + 0.02); headGrp.add(patch);
+  }
+  // ---- v5.5.1: 검정 비니 포인트 (🥷 몰래 들어온 잼민이 변장 — 3D·2D 공통, 눈썹 위로 살짝 눌러쓴 비니) ----
+  if (look.beanieHex) {
+    const bnMat = lambert(look.beanieHex);
+    const bnDark = lambert(darkenHex(look.beanieHex, 0.72));
+    const bn = new T.Mesh(makeRoundedBoxGeometry(HEAD + 0.06, 0.19, HEAD + 0.06, 0.085, 3), bnMat);
+    bn.position.set(0, 0.35, 0); headGrp.add(bn);
+    const cuff = new T.Mesh(makeRoundedBoxGeometry(HEAD + 0.085, 0.055, HEAD + 0.085, 0.028, 2), bnDark);
+    cuff.position.set(0, 0.292, 0); headGrp.add(cuff);
   }
   // ---- 안경테 (검정/골드 3D 프레임: 위·아래 테 + 다리) ----
   if (look.glasses === 'black' || look.glasses === 'gold') {
@@ -3425,7 +3439,7 @@ const S = {
 function freshStats() {
   return { served: 0, tips: 0, comboBonus: 0, cookBonus: 0, perfectCooks: 0, idChecks: 0, idCorrect: 0, idWrong: 0, wrongPass: 0, calmed: 0, calmMissed: 0, villains: 0, cleaned: 0, orderLost: 0, guests: 0,
     nightPass: 0, nightCut: 0, checkMissed: 0, nightBonus: 0, pcRev: 0, seatSec: 0, extraOrders: 0, leftEarly: 0,
-    complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0 };
+    complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0, sneakCaught: 0 };
 }
 
 /* =========================================================
@@ -3662,7 +3676,7 @@ function spawnCustomerAtSeat(seat, guest) {
   seat.dirtyGrp.visible = false;
   Sound.ui();
 }
-function startLeaving(seat, reason) {
+function startLeaving(seat, reason, exitDoor) {
   const c = seat.customer;
   if (!c) return;
   if (seat.order) { const o = seat.order; try { cancelOrder(o); } catch (e) {} }
@@ -3677,14 +3691,21 @@ function startLeaving(seat, reason) {
   if (c.villain) { c.villain = null; S.angries = Math.max(0, S.angries - 1); hideVillainProps(seat); try { if (Vil.active && Vil.seat === seat) closeVillainModal(false); } catch (e) {} }
   c.check = null;
   setCharFace(c, 'normal');
-  c.path = findPath(c.x, c.z, 0, 8.35);
-  c.path.push({ x: 0, z: 8.95 });
+  if (exitDoor) {
+    // v5.5.1: 🥷 몰래 들어온 잼민이 — 원래 자리가 아니라 입구(문) 쪽으로 쪼르르 걸어 나가 퇴장!
+    c.path = findPath(c.x, c.z, L.doorSpawn.x, L.doorSpawn.z);
+    c.path.push({ x: L.doorSpawn.x, z: L.doorSpawn.z });
+    c.leaveSpeed = 2.85;
+  } else {
+    c.path = findPath(c.x, c.z, 0, 8.35);
+    c.path.push({ x: 0, z: 8.95 });
+  }
   S.leavers.push(c);
 }
 function updateLeavers(dt) {
   for (let i = S.leavers.length - 1; i >= 0; i--) {
     const c = S.leavers[i];
-    const done = moveWalker(c, dt, 2.3);
+    const done = moveWalker(c, dt, c.leaveSpeed || 2.3);
     animateWalker(c, dt, !done);
     if (done) { scene.remove(c.group); S.leavers.splice(i, 1); }
   }
@@ -4530,7 +4551,8 @@ function seatTap(seat) {
   // v5.5: 잼민이 뛰어 다니기 빌런 — 좌석이 아니라 '지금 뛰고 있는 잼민이'에게 가까이 가야 제지!
   if (c && c.villain && c.villain.kind === 'running_kid') {
     if (c.villain.state === 'returning') { toast('😅 잼민이가 자리로 돌아가는 중!', '', 900); return; }
-    if (albaDist(c.x, c.z) > INTERACT_R + 0.3) { toast('🏃 뛰어다니는 잼민이에게 가까이 가서 🛑 제지!', '', 1100); return; }
+    if (c.villain.state !== 'active') return;
+    if (albaDist(c.x, c.z) > INTERACT_R + 0.3) { toast(c.villain.sneak ? '🥷 몰래 들어온 잼민이에게 가까이 가서 🛑 퇴실!' : '🏃 뛰어다니는 잼민이에게 가까이 가서 🛑 제지!', '', 1100); return; }
     try { Sound.unlock(); Sound.tap(); } catch (e) {}
     openVillainModal(seat);
     return;
@@ -4619,7 +4641,17 @@ const VILLAIN_DEFS = {
   adult_tab: { icon: '🚨', name: '유해 사이트 빌런', short: '유해 사이트!', quote: '어... 아무것도 안 봤습니다!', successShort: '차단 완료 · 경고 1회', stamp: '차단 완료!', rsub: '경고 1회! · 보너스 +₩2,000' },
   running_kid: { icon: '🏃', name: '잼민이 뛰어 다니기 빌런', short: '잼민이 질주!', quote: '우와아아! 뛰는 게 재밌어!', successShort: '제지 성공', stamp: '제지 성공!', rsub: '“PC방에선 걸어 다녀요!” · 보너스 +₩2,000' }
 };
+// v5.5.1: 🥷 몰래 들어온 잼민이 — 22:00 이후 잼민이가 셔플 백에서 뽑혔을 때만 약 28% 확률로 등장하는 희귀 이스터에그
+const SNEAK_KID_RATE = 0.28;
+const SNEAK_KID_BONUS = 3000;
+const SNEAK_KID_QUOTES = ['쉿... 몰래 들어왔지롱! 안 들켰겠지?', '아 10시 넘은 줄 몰랐는데! 한 판만요!'];
+const SNEAK_KID_DEF = { icon: '🥷', name: '몰래 들어온 잼민이', short: '몰래 잼민이!', quote: SNEAK_KID_QUOTES[0], successShort: '현장 적발! 퇴실 완료', stamp: '현장 적발! 퇴실 완료!', rsub: '“밤 10시 이후 청소년 출입 금지!” · 단속 보너스 +₩3,000' };
+function villainDefOf(v) {
+  if (v && v.kind === 'running_kid' && v.sneak) return SNEAK_KID_DEF;
+  return (v && VILLAIN_DEFS[v.kind]) || VILLAIN_DEFS.angry;
+}
 const VILLAIN_ORDER = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab', 'running_kid'];
+const ADULT_VILLAINS = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab'];
 function nextVillainKind() {
   if (!S.villainBag || !S.villainBag.length) {
     S.villainBag = VILLAIN_ORDER.slice();
@@ -4629,6 +4661,15 @@ function nextVillainKind() {
     }
   }
   return S.villainBag.pop();
+}
+// v5.5.1: 시간대 분기 — 18:00~21:59 자유입장 땐 일반 잼민이 가능 · 22:00 이후 잼민이가 뽑히면 28%만 '몰래 들어온 잼민이', 나머지 72%는 다른 성인 빌런으로 재추첨!
+function pickVillainKind() {
+  const kind = nextVillainKind();
+  if (kind === 'running_kid' && gameMinutesAt(S.time) >= TIME_SCALE.nightMin) {
+    if (Math.random() < SNEAK_KID_RATE) return { kind: 'running_kid', sneak: true };
+    return { kind: pick(ADULT_VILLAINS), sneak: false };
+  }
+  return { kind: kind, sneak: false };
 }
 // 아줌마 외부 음식 빌런 — 파마머리(회색 웨이브) + 꽃무늬 조끼(핑크) R6 룩
 const AJUMMA_LOOK = { skin: '#F2C98A', hairStyle: 'wave', hairHex: '#8d8f9c', hairName: '회색', capHex: null, capName: null, glasses: 'none', beard: 'none', mole: 'cheekL', eyes: 'droopy', brow: 'raised', mouth: 'smirk', shirtHex: '#e0559a', pantsHex: '#5a3a22' };
@@ -4667,7 +4708,11 @@ function trySpawnAngry(forceKind) {
   const candidates = newVillainCandidates();
   if (candidates.length === 0) return null;
   const seat = pick(candidates);
-  return spawnVillainAt(forceKind || nextVillainKind(), seat);
+  let sel;
+  if (forceKind === 'sneak_kid') sel = { kind: 'running_kid', sneak: true };
+  else if (forceKind) sel = { kind: forceKind, sneak: false };
+  else sel = pickVillainKind();   // v5.5.1: 시간대 분기(21:59까지 일반 잼민이 / 22:00 이후 희귀 몰래 잼민이)
+  return spawnVillainAt(sel.kind, seat, sel);
 }
 
 /* ---- 빌런 전용 3D 소품: 좌석별 1회 생성 후 kind별 표시/숨김 ---- */
@@ -4761,7 +4806,7 @@ function swapCustomerChar(seat, c, look, opts) {
 }
 
 /* ---- 빌런 스폰 (kind별 연출 + 말풍선 대사용 quoteT) ---- */
-function spawnVillainAt(kind, seat) {
+function spawnVillainAt(kind, seat, opts) {
   const c = seat && seat.customer;
   if (!c) return null;
   if (!VILLAIN_DEFS[kind]) kind = 'angry';
@@ -4810,18 +4855,33 @@ function spawnVillainAt(kind, seat) {
     toast('🚨 ' + seat.id + '번석: “' + def.quote + '”', 'bad', 1900);
     spawnFloat('🚨 유해 사이트 감지!', seatOrderPos(seat), '#ff7b88', 1.0);
   } else if (kind === 'running_kid') {
-    // 작은 체형(키 축소 R6) 꼬마가 통로를 신나게 질주!
+    // 작은 체형(키 축소 R6) 꼬마가 통로를 신나게 질주! (v5.5.1: 22시 이후 희귀 '몰래 들어온 잼민이'는 검정 비니 + 어두운 후드로 변장)
     v.kidWp = null; v.kidRuns = 0;
+    v.sneak = !!(opts && opts.sneak);
+    if (v.sneak) {
+      v.quote = pick(SNEAK_KID_QUOTES);
+      try {
+        const ol = cloneLook(c.look || (c.data && c.data.look) || MAEUL);
+        v.origLook = cloneLook(ol);
+        ol.capHex = null; ol.beanieHex = '#15161f'; ol.shirtHex = '#232838'; ol.pantsHex = '#1a1d2b';
+        swapCustomerChar(seat, c, ol, {});
+      } catch (e) {}
+    }
     c.x = seat.sx; c.z = seat.sz;
     c.group.position.set(c.x, 0, c.z);
     c.group.scale.setScalar(KID_SCALE);
     try { c.refs.legL.rotation.x = 0; c.refs.legR.rotation.x = 0; c.refs.armL.rotation.x = 0; c.refs.armR.rotation.x = 0; } catch (e) {}
     kidPickWaypoint(c, v);
     Sound.doorBell(); flash('gold', 0.3);
-    toast('🏃 ' + seat.id + '번석 잼민이: “' + def.quote + '”', 'bad', 1900);
-    spawnFloat('🏃 우와아아!', [c.x, 1.15, c.z], '#ffe14d', 1.0);
+    if (v.sneak) {
+      toast('🥷 ' + seat.id + '번석 몰래 들어온 잼민이: “' + v.quote + '”', 'bad', 1900);
+      spawnFloat('🥷 몰래 들어왔다!', [c.x, 1.15, c.z], '#b9a7ff', 1.0);
+    } else {
+      toast('🏃 ' + seat.id + '번석 잼민이: “' + def.quote + '”', 'bad', 1900);
+      spawnFloat('🏃 우와아아!', [c.x, 1.15, c.z], '#ffe14d', 1.0);
+    }
   }
-  return { kind: kind, seatId: seat.id };
+  return { kind: kind, seatId: seat.id, sneak: !!v.sneak };
 }
 
 /* ---- 잼민이 웨이포인트 선택 + 경로 (COLLIDERS 준수) ---- */
@@ -4839,14 +4899,17 @@ function kidPickWaypoint(c, v) {
   v.kidRuns = (v.kidRuns || 0) + 1;
 }
 
-/* ---- 빌런 대응 성공: 보상(진정 보너스 ₩2,000) + 콤보 +1 ---- */
+/* ---- 빌런 대응 성공: 보상(진정 보너스 ₩2,000 · 🥷 몰래 잼민이 단속 보너스 ₩3,000) + 콤보 +1 ---- */
 function villainSuccess(seat) {
   const c = seat && seat.customer;
   const v = c && c.villain;
   if (!v) return false;
-  const def = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+  const def = villainDefOf(v);
+  const isSneak = v.kind === 'running_kid' && !!v.sneak;
+  const bonus = isSneak ? SNEAK_KID_BONUS : 2000;
   S.angries = Math.max(0, S.angries - 1);
   S.stats.calmed++;
+  if (isSneak) S.stats.sneakCaught = (S.stats.sneakCaught || 0) + 1;
   S.combo++;
   S.maxCombo = Math.max(S.maxCombo, S.combo);
   updateComboHud();
@@ -4855,9 +4918,15 @@ function villainSuccess(seat) {
   const fx = (v.kind === 'running_kid') ? c.x : seat.x;
   const fz = (v.kind === 'running_kid') ? c.z : seat.z;
   spawnFloat('✨ ' + def.successShort + '!', [fx, (v.kind === 'running_kid' ? 1.45 : 1.95), fz], '#7dffc4', 1.25);
-  toast('🎉 ' + seat.id + '번 [' + def.name + '] 대응 성공! 보너스 +₩2,000 · 🔥 ' + S.combo + '콤보', 'gold', 1900);
+  toast('🎉 ' + seat.id + '번 [' + def.name + '] ' + (isSneak ? '현장 적발! 퇴실 완료!' : '대응 성공!') + ' 보너스 +' + fmtWon(bonus) + ' · 🔥 ' + S.combo + '콤보', 'gold', 1900);
   hideVillainProps(seat);
   if (v.kind === 'running_kid') {
+    if (isSneak) {
+      // v5.5.1: 🥷 몰래 들어온 잼민이 — 원래 자리가 아니라 입구(문) 쪽으로 쪼르르 걸어 나가 퇴장! (손님 객체·좌석 비움까지 정상 퇴실 처리)
+      try { spawnFloat('🥷 쪼르르~ 퇴장!', [c.x, 1.05, c.z], '#b9a7ff', 1.0); } catch (e) {}
+      startLeaving(seat, 'sneak', true);
+      return true;
+    }
     v.state = 'returning'; v.t = 0;
     c.path = findPath(c.x, c.z, seat.sx, seat.sz);
     c.path.push({ x: seat.x, z: seat.z });
@@ -4878,17 +4947,18 @@ function villainFail(seat) {
   const c = seat && seat.customer;
   const v = c && c.villain;
   if (!v) return;
-  const def = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+  const def = villainDefOf(v);
   S.angries = Math.max(0, S.angries - 1);
   S.stats.calmMissed++;
   S.combo = 0; updateComboHud();
   try { if (Vil.active && Vil.seat === seat) closeVillainModal(false); } catch (e) {}
   try { Sound.slam(); Sound.fail(); } catch (e) {}
   shakeStage(); flash('red', 1);
-  toast('😱 ' + seat.id + '번 [' + def.name + '] 대응 실패! 멘탈 -1', 'bad', 1900);
+  toast('😱 ' + seat.id + '번 [' + def.name + '] ' + (v.sneak ? '단속 실패!' : '대응 실패!') + ' 멘탈 -1', 'bad', 1900);
   c.villain = null;
   hideVillainProps(seat);
   try { if (c.group) c.group.scale.setScalar(1); } catch (e) {}
+  if (v.kind === 'running_kid' && v.sneak && v.origLook) { try { swapCustomerChar(seat, c, v.origLook, {}); } catch (e) {} }
   startLeaving(seat, 'villain');
   loseMental(1);
 }
@@ -4977,9 +5047,12 @@ function debugSpawnVillain(kind, seatId) {
   if (!c) return null;
   if (c.angry) { c.angry = null; S.angries = Math.max(0, S.angries - 1); setCharFace(c, 'normal'); }
   if (c.villain) {
+    const pv = c.villain;
     c.villain = null; S.angries = Math.max(0, S.angries - 1); hideVillainProps(seat);
-    try { if (c.group) c.group.scale.setScalar(1); c.x = seat.x; c.z = seat.z; c.group.position.set(seat.x, SEAT_Y, seat.z); poseSeated(c, seat); } catch (e) {}
+    try { if (c.group) c.group.scale.setScalar(1); c.x = seat.x; c.z = seat.z; c.group.position.set(seat.x, SEAT_Y, seat.z); } catch (e) {}
+    if (pv.kind === 'running_kid' && pv.sneak && pv.origLook) { try { swapCustomerChar(seat, c, pv.origLook, {}); } catch (e) {} } else { try { poseSeated(c, seat); } catch (e) {} }
   }
+  if (kind === 'sneak_kid') return spawnVillainAt('running_kid', seat, { sneak: true });
   return spawnVillainAt(kind || nextVillainKind(), seat);
 }
 function angryFail(seat) {
@@ -6333,7 +6406,7 @@ function updateHudFrame() {
   const tt = fmtTime(remain);
   if (tt !== lastTimeTxt) { lastTimeTxt = tt; $('hud-time').textContent = tt; }
   $('shift-fill').style.width = (clamp(remain / S.cfg.shiftLen, 0, 1) * 100).toFixed(1) + '%';
-  // v4: 현실 2분 = 게임 1시간 · 21:30 출근 → 22:00 야간
+  // v5.5.1: 현실 2분 = 게임 1시간 · 18:00 출근 → 22:00 야간 단속
   const gmin = gameMinutesAt(S.time);
   const ck = fmtClockMin(gmin);
   if (ck !== lastClock) { lastClock = ck; const el = $('hud-clock'); if (el) el.textContent = ck; }
@@ -6342,7 +6415,7 @@ function updateHudFrame() {
     lastClockNight = night;
     const el = $('hud-clock'); if (el) el.classList.toggle('night', night);
   }
-  const ptxt = night ? '신분증 필수' : '자유입장';
+  const ptxt = night ? '야간 단속' : '자유입장';
   if (ptxt !== lastPhaseTxt) {
     lastPhaseTxt = ptxt;
     const el = $('hud-phase');
@@ -6373,7 +6446,7 @@ function updateBubbles() {
     const num = seat.id;
     if (seat.locked && !c) { setBubble(id, null); continue; }
     if (c && c.villain) {
-      const v = c.villain, vdef = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+      const v = c.villain, vdef = villainDefOf(v);
       const isKid = v.kind === 'running_kid';
       if (isKid && v.state === 'returning') {
         setBubble(id, { html: '<div class="b-chip amber">😅 <span class="num">' + num + '번</span> 자리로 복귀 중...</div>', pos: [c.x, 1.3, c.z], p: 60 });
@@ -6381,13 +6454,13 @@ function updateBubbles() {
       }
       if (v.quoteT > 0) {
         setBubble(id, {
-          html: '<div class="b-say"><span class="bs-ico">' + vdef.icon + '</span> “' + vdef.quote + '”</div><div class="b-tag hot">' + num + '번 ' + vdef.short + '</div>',
+          html: '<div class="b-say"><span class="bs-ico">' + vdef.icon + '</span> “' + (v.quote || vdef.quote) + '”</div><div class="b-tag hot">' + num + '번 ' + vdef.short + '</div>',
           pos: [c.x, (isKid ? 1.4 : 2.06), c.z], p: 97, onTap: function () { seatTap(seat); }
         });
       } else {
         const engaged = !isKid && albaDist(seat.sx, seat.sz) < 1.3;
         setBubble(id, {
-          html: ringHtml(vdef.icon, 'urgent') + '<div class="b-tag hot">' + num + '번 ' + (isKid ? '🛑 제지!' : (engaged ? vdef.icon + ' 대응!' : vdef.short)) + '</div>',
+          html: ringHtml(vdef.icon, 'urgent') + '<div class="b-tag hot">' + num + '번 ' + (isKid ? (v.sneak ? '🛑 퇴실!' : '🛑 제지!') : (engaged ? vdef.icon + ' 대응!' : vdef.short)) + '</div>',
           pos: [c.x, (isKid ? 1.4 : 2.04), c.z], ring: clamp(v.t / v.dur, 0, 1), ringColor: '#ff4d5e', pulse: true, p: 96,
           onTap: function () { seatTap(seat); }
         });
@@ -6740,7 +6813,7 @@ function endShift(reason) {
   const checks = S.stats.idChecks, correct = S.stats.idCorrect;
   const acc = checks ? correct / checks : null;
   const idBonus = acc === null ? 0 : Math.round(acc * 2000 / 10) * 10;
-  const calmBonus = S.stats.calmed * 2000;
+  const calmBonus = S.stats.calmed * 2000 + (S.stats.sneakCaught || 0) * (SNEAK_KID_BONUS - 2000);   // v5.5.1: 🥷 몰래 잼민이 단속은 건당 +₩3,000
   const cleanBonus = S.stats.cleaned * 200;
   const nightPenalty = S.stats.checkMissed * 300;
   const total = base + tipsTotal + pcRev + nightBonusVal + idBonus + calmBonus + cleanBonus;
@@ -6774,7 +6847,7 @@ function endShift(reason) {
   lines += row('서빙 팁', S.stats.served + '건 · 콤보 ' + fmtWon(S.stats.comboBonus) + (S.stats.cookBonus ? ' · 조리보너스 ' + fmtWon(S.stats.cookBonus) : '') + (S.stats.extraOrders ? ' · 추가주문 ' + S.stats.extraOrders : ''), '+' + fmtWon(tipsTotal));
   lines += row('야간 신분증 보너스', '22:00 방송 후 통과 ' + S.stats.nightPass + ' · 퇴실컷 ' + S.stats.nightCut + ' · 자진퇴실 ' + (S.stats.leftEarly || 0) + (S.stats.checkMissed ? ' · 방치 ' + S.stats.checkMissed + ' (-' + fmtWon(nightPenalty) + ')' : ''), '+' + fmtWon(nightBonusVal));
   lines += row('신분증 정확도', checks ? '정확 ' + correct + '/' + checks + ' · ' + Math.round(acc * 100) + '%' + (S.stats.idWrong ? ' (오답 ' + S.stats.idWrong + ')' : '') : '검사 없음', '+' + fmtWon(idBonus));
-  lines += row('진상 진정 보너스', S.stats.calmed + '건' + (S.stats.calmMissed ? ' · 놓침 ' + S.stats.calmMissed + '건' : ''), '+' + fmtWon(calmBonus));
+  lines += row('진상 진정 보너스', S.stats.calmed + '건' + (S.stats.sneakCaught ? ' (🥷 몰래 잼민이 단속 ' + S.stats.sneakCaught + '건 · 건당 +₩3,000)' : '') + (S.stats.calmMissed ? ' · 놓침 ' + S.stats.calmMissed + '건' : ''), '+' + fmtWon(calmBonus));
   lines += row('청소 수당', S.stats.cleaned + '건', '+' + fmtWon(cleanBonus));
   if (S.stats.complaints || S.stats.complaintTip || S.stats.complaintMissed) {
     lines += row('민원 해결 수당', '해결 ' + (S.stats.complaints || 0) + '건' + ((S.stats.complaintMissed || 0) ? ' · 방치 ' + S.stats.complaintMissed + '건(멘탈 -)' : '') + ' · 민원 3건마다 멘탈 +1', '+' + fmtWon(S.stats.complaintTip || 0));
@@ -7235,7 +7308,7 @@ window.addEventListener('blur', repReleaseHold);
    ========================================================= */
 const vilModalEl = $('villain-modal');
 const Vil = {
-  active: false, done: false, seat: null, kind: null, timer: null,
+  active: false, done: false, seat: null, kind: null, timer: null, sneak: false,
   stepIdx: 0, steps: [],
   outside: 0,
   scrub: [0, 0, 0], stains: 0, caps: 0,
@@ -7262,18 +7335,18 @@ function openVillainModal(seat) {
   const c = seat && seat.customer;
   const v = c && c.villain;
   if (!v) return;
-  if (v.kind === 'running_kid' && v.state === 'returning') return;
+  if (v.kind === 'running_kid' && v.state !== 'active') return;
   try { closePosDrawer(); toastRoot.innerHTML = ''; } catch (e) {}
   try { Sound.unlock(); Sound.ui(); } catch (e) {}
   if (Vil.timer) { clearTimeout(Vil.timer); Vil.timer = null; }
-  Vil.active = true; Vil.done = false; Vil.seat = seat; Vil.kind = v.kind; Vil.mistakes = 0; Vil.taps = 0; Vil.lastTap = 0;
+  Vil.active = true; Vil.done = false; Vil.seat = seat; Vil.kind = v.kind; Vil.sneak = !!(v.sneak); Vil.mistakes = 0; Vil.taps = 0; Vil.lastTap = 0;
   S.modal = 'villain';
   if (v.kind === 'outside_food') vilSetupOutside();
   else if (v.kind === 'dirty_kb') vilSetupDirty();
   else if (v.kind === 'game_tilt') vilSetupTilt();
   else if (v.kind === 'adult_tab') vilSetupAdult();
   else if (v.kind === 'running_kid') vilSetupKid();
-  const def = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+  const def = villainDefOf(v);
   const res = $('vil-result'); if (res) res.classList.add('hidden');
   const ic = $('vil-icon'); if (ic) ic.textContent = def.icon;
   const nm = $('vil-name'); if (nm) nm.textContent = def.name;
@@ -7288,7 +7361,7 @@ function closeVillainModal(abort) {
   Vil.active = false; Vil.done = false;
   if (S.modal === 'villain') S.modal = null;
   if (abort && was && !wasDone) { try { toast('⏸ 대응 중단 — 빌런은 그대로 남아 있어요!', '', 1200); } catch (e) {} }
-  Vil.seat = null; Vil.kind = null;
+  Vil.seat = null; Vil.kind = null; Vil.sneak = false;
 }
 
 function vilSuccess() {
@@ -7296,7 +7369,7 @@ function vilSuccess() {
   Vil.done = true;
   const seat = Vil.seat;
   const v = seat && seat.customer && seat.customer.villain;
-  const def = (v && VILLAIN_DEFS[v.kind]) || VILLAIN_DEFS.angry;
+  const def = villainDefOf(v) || VILLAIN_DEFS.angry;
   try { Sound.fanfare(); } catch (e) {}
   const res = $('vil-result'), st = $('vil-stamp'), sb = $('vil-rsub');
   if (st) st.textContent = def.stamp || '대응 완료!';
@@ -7500,18 +7573,35 @@ function vilSetupAdult() {
 }
 
 /* ⑤ 잼민이 제지 — 타이밍 존에서 🛑 제지 → "PC방에선 걸어 다녀요!" */
+/*    v5.5.1: 🥷 몰래 들어온 잼민이 — 타이밍 존에서 🛑 퇴실! → "밤 10시 이후 청소년 출입 금지!" 안내 → 입구로 퇴장 */
 function vilSetupKid() {
+  const sv = Vil.seat && Vil.seat.customer && Vil.seat.customer.villain;
+  const sneak = !!(Vil.sneak || (sv && sv.sneak));
   Vil.hits = 0; Vil.need = 1; Vil.needle = 0; Vil.ndir = 1; Vil.zhw = 0.15; Vil.zc = rnd(0.4, 0.74);
-  vilStepsSet(['타이밍 존에서 🛑 제지!', '“PC방에선 걸어 다녀요!” 안내']);
-  vilStage(
-    '<div class="vil-kid">' +
-      '<div class="vk-scene"><div class="vk-runner" id="vk-runner">🏃</div><div class="vk-say" id="vk-say">“우와아아! 뛰는 게 재밌어!”</div></div>' +
-      '<div class="rp-lane"><div class="rp-lane-zone" id="vk-zone"></div><div class="rp-lane-needle" id="vk-needle"></div></div>' +
-      '<button class="rp-btn vk-btn" type="button" id="vk-btn">🛑 제지 — “PC방에선 걸어 다녀요!”</button>' +
-    '</div>'
-  );
-  vilKidZone();
-  vilHint('바늘이 초록 존에 들어오면 [🛑 제지]를 눌러 “PC방에선 걸어 다녀요!”라고 안내하자!');
+  if (sneak) {
+    const q = (sv && sv.quote) || SNEAK_KID_QUOTES[0];
+    vilStepsSet(['타이밍 존에서 🛑 퇴실!', '“밤 10시 이후 청소년 출입 금지!” 안내']);
+    vilStage(
+      '<div class="vil-kid sneak">' +
+        '<div class="vk-scene"><div class="vk-runner" id="vk-runner">🥷</div><div class="vk-say" id="vk-say">“' + q + '”</div></div>' +
+        '<div class="rp-lane"><div class="rp-lane-zone" id="vk-zone"></div><div class="rp-lane-needle" id="vk-needle"></div></div>' +
+        '<button class="rp-btn vk-btn" type="button" id="vk-btn">🛑 퇴실! 몰래 잼민이!</button>' +
+      '</div>'
+    );
+    vilKidZone();
+    vilHint('밤 10시 이후 청소년 출입 금지! 정중히 퇴실시키자!');
+  } else {
+    vilStepsSet(['타이밍 존에서 🛑 제지!', '“PC방에선 걸어 다녀요!” 안내']);
+    vilStage(
+      '<div class="vil-kid">' +
+        '<div class="vk-scene"><div class="vk-runner" id="vk-runner">🏃</div><div class="vk-say" id="vk-say">“우와아아! 뛰는 게 재밌어!”</div></div>' +
+        '<div class="rp-lane"><div class="rp-lane-zone" id="vk-zone"></div><div class="rp-lane-needle" id="vk-needle"></div></div>' +
+        '<button class="rp-btn vk-btn" type="button" id="vk-btn">🛑 제지 — “PC방에선 걸어 다녀요!”</button>' +
+      '</div>'
+    );
+    vilKidZone();
+    vilHint('바늘이 초록 존에 들어오면 [🛑 제지]를 눌러 “PC방에선 걸어 다녀요!”라고 안내하자!');
+  }
   const b = $('vk-btn');
   if (b) b.addEventListener('pointerdown', function (e) {
     e.preventDefault(); e.stopPropagation();
@@ -7519,14 +7609,20 @@ function vilSetupKid() {
     if (Math.abs(Vil.needle - Vil.zc) <= Vil.zhw) {
       Vil.hits = 1;
       try { Sound.calmDone(); } catch (er) {}
-      const say = $('vk-say'); if (say) say.textContent = '“PC방에선 걸어 다녀요!”';
-      const runner = $('vk-runner'); if (runner) runner.textContent = '🧍';
-      vilStep(2); vilHint('잼민이: “…네, 걸어 다닐게요…” — 원래 자리로 돌아갑니다!');
+      if (sneak) {
+        const say = $('vk-say'); if (say) say.textContent = '“밤 10시 이후엔 청소년 출입 금지예요!”';
+        const runner = $('vk-runner'); if (runner) runner.textContent = '🚪';
+        vilStep(2); vilHint('잼민이: “…헉, 들켰다! 다음에 올게요…” — 입구로 쪼르르 퇴장!');
+      } else {
+        const say = $('vk-say'); if (say) say.textContent = '“PC방에선 걸어 다녀요!”';
+        const runner = $('vk-runner'); if (runner) runner.textContent = '🧍';
+        vilStep(2); vilHint('잼민이: “…네, 걸어 다닐게요…” — 원래 자리로 돌아갑니다!');
+      }
       vilSuccess();
     } else {
       Vil.mistakes++;
       try { Sound.buzz(); } catch (er) {}
-      vilHint('타이밍 놓쳤다! 바늘이 초록 존에 들어올 때 눌러!');
+      vilHint(sneak ? '타이밍 놓쳤다! 바늘이 초록 존에 들어올 때 [🛑 퇴실!]을 누르자!' : '타이밍 놓쳤다! 바늘이 초록 존에 들어올 때 눌러!');
     }
   }, { passive: false });
 }
@@ -7591,7 +7687,7 @@ function seatCandidate(seat) {
   const c = seat.customer;
   if (c && c.villain) {
     if (c.villain.kind === 'running_kid') return null;   // 잼민이는 뛰는 위치 기준(computeContextAction에서 별도 처리)
-    const vdef = VILLAIN_DEFS[c.villain.kind] || VILLAIN_DEFS.angry;
+    const vdef = villainDefOf(c.villain);
     return { kind: 'villain', pri: 0, ico: vdef.icon, lbl: '대응!', sub: vdef.short, fn: function () { openVillainModal(seat); } };
   }
   if (c && c.angry) return { kind: 'calm', pri: 0, ico: '🥤', lbl: '진정!', sub: (c.angry.gauge || 0) + '/3 콕콕', fn: function () { alba.calmSeatId = seat.id; calmTap(seat); } };
@@ -7986,10 +8082,11 @@ let ctxAction = null;
 let _ctxSig = '';
 const ctxBtn = $('ctx-btn');
 function computeContextAction() {
-  // 0) v5.5: 뛰어다니는 잼민이 — 가까이 가면 🛑 제지! 버튼이 최우선으로 뜬다
+  // 0) v5.5.1: 뛰어다니는 잼민이 — 가까이 가면 🛑 제지! 버튼이 최우선으로 뜬다 (22시 이후 몰래 잼민이는 '🛑 퇴실! 몰래 잼민이!')
   for (let ki = 0; ki < W.seats.length; ki++) {
     const kst = W.seats[ki], kc = kst.customer;
-    if (kc && kc.villain && kc.villain.kind === 'running_kid' && kc.villain.state !== 'returning' && albaDist(kc.x, kc.z) <= INTERACT_R + 0.25) {
+    if (kc && kc.villain && kc.villain.kind === 'running_kid' && kc.villain.state === 'active' && albaDist(kc.x, kc.z) <= INTERACT_R + 0.25) {
+      if (kc.villain.sneak) return { kind: 'villain', pri: 0, ico: '🛑', lbl: '퇴실!', sub: '몰래 잼민이!', fn: function () { openVillainModal(kst); } };
       return { kind: 'villain', pri: 0, ico: '🛑', lbl: '제지!', sub: '잼민이 질주 중!', fn: function () { openVillainModal(kst); } };
     }
   }
@@ -8857,6 +8954,11 @@ function drawChar2D(ctx, c, t) {
     B(HEAD - 0.02, 0.045, 0.27, 0, headBase + HEAD + 0.045, HEAD / 2 + 0.125, c2dHex(look.capHex, 0.76), HO);
     B(0.09, 0.035, 0.09, 0, headBase + HEAD + 0.075, 0, c2dHex(look.capHex, 0.76), HO);
   }
+  // v5.5.1: 검정 비니 포인트 (🥷 몰래 들어온 잼민이 변장 — 3D buildChar와 동일 비율)
+  if (look.beanieHex) {
+    B(HEAD + 0.06, 0.19, HEAD + 0.06, 0, hcy + 0.16, 0, look.beanieHex, HO);
+    B(HEAD + 0.085, 0.055, HEAD + 0.085, 0, hcy + 0.102, 0, c2dHex(look.beanieHex, 0.72), HO);
+  }
   // 안경테 (3D 프레임)
   if (look.glasses === 'black' || look.glasses === 'gold') {
     const gc = look.glasses === 'gold' ? '#ffd23f' : '#15151d';
@@ -9433,7 +9535,9 @@ window.__pcbang = {
   },
   // ---- v5.5: 좌석 확장 해금 + 신규 진상 빌런 5종 ----
   Unlock: Unlock, SEAT_GROUPS: SEAT_GROUPS, seatGroupOf: seatGroupOf, buySeatGroup: buySeatGroup, applyAllSeatLocks: applyAllSeatLocks, applySeatLockVisuals: applySeatLockVisuals, shopTabSet: shopTabSet,
-  VILLAIN_DEFS: VILLAIN_DEFS, VILLAIN_ORDER: VILLAIN_ORDER, nextVillainKind: nextVillainKind, spawnVillain: debugSpawnVillain, newVillainCandidates: newVillainCandidates,
+  VILLAIN_DEFS: VILLAIN_DEFS, VILLAIN_ORDER: VILLAIN_ORDER, ADULT_VILLAINS: ADULT_VILLAINS, nextVillainKind: nextVillainKind, pickVillainKind: pickVillainKind, spawnVillain: debugSpawnVillain, newVillainCandidates: newVillainCandidates,
+  SNEAK_KID_RATE: SNEAK_KID_RATE, SNEAK_KID_BONUS: SNEAK_KID_BONUS, SNEAK_KID_DEF: SNEAK_KID_DEF, SNEAK_KID_QUOTES: SNEAK_KID_QUOTES, villainDefOf: villainDefOf, trySpawnAngry: trySpawnAngry,
+  swapCustomerChar: swapCustomerChar, hideVillainProps: hideVillainProps, setCharFace: setCharFace, poseSeated: poseSeated,
   openVillainModal: openVillainModal, closeVillainModal: closeVillainModal, Vil: Vil, vilSuccess: vilSuccess, villainSuccess: villainSuccess, villainFail: villainFail, updateVillainMini: updateVillainMini, KID_WAYPOINTS: KID_WAYPOINTS,
   diag: function () {
     return {
