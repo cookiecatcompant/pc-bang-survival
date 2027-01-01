@@ -1,13 +1,15 @@
 <!DOCTYPE html>
-<!-- PC방에서 살아남기 v5.6 · 오프라인 단일 번들. v5.6: 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈) · v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 한 판 5분(참여 300초 · 현실 1분=게임 1시간 · 18:00~23:00) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<!-- PC방에서 살아남기 v6.0 대규모 확장팩 · 오프라인 단일 번들. v6.0: 3종 빌런 패밀리 15종(잼민이 6·아줌마 4·비행청소년 5) + 흡연실 전용 3종 · 음식 10종(조리 3·과자 패러디 7) · 2027 최저시급 10,700원 · 상점 아이템 4종(부스터·청심환·빌런 퇴치제·컴퓨터 업그레이드 Lv.1~5) · 먼지 쏠임 시스템 · 흡연실 유리 부스. v5.6: 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈) · v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 한 판 5분(참여 300초 · 현실 1분=게임 1시간 · 18:00~23:00) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
 <html lang="ko" data-wide>
 <head>
   <meta charset="UTF-8" />
   <!-- v5.4: 모바일/iOS Safari 화면 완전 고정 — 확대·축소·스크롤·바운스 금지 + 노치 영역까지 꽉 채움 -->
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05060f" />
   <title>PC방에서 살아남기</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=6.0" />
 </head>
 <body>
   <div id="stage">
@@ -41,6 +43,8 @@
       <div id="hud-hearts" class="hearts"></div>
       <div class="stat-money">₩ <span id="hud-money">0</span></div>
       <div id="hud-combo" class="combo">🔥 0콤보</div>
+      <!-- v6.0 (#15553): 🍽️ 쟁반 멀티 서빙 HUD 칩 (최대 4개 동시 소지) -->
+      <div id="tray-hud" class="tray-hud hidden" aria-label="들고 있는 쟁반"><span class="th-ico">🍽️</span><b class="th-n">0/4</b><span class="th-items"></span></div>
     </div>
   </div>
 
@@ -95,6 +99,12 @@
         <span class="ctx-sub" id="ctx-sub">가까이!</span>
       </span>
     </button>
+    <!-- v6.0: 플레이 중 아이템 사용 바 (⚡ 부스터 · 🧪 멘탈 청심환 · 🧴 빌런 퇴치제) -->
+    <div id="use-bar" class="hidden" role="group" aria-label="보유 아이템 사용">
+      <button id="use-booster" class="use-btn" type="button" aria-label="부스터 사용"><span class="ub-ico">⚡</span><span class="ub-col"><b>부스터</b><small id="use-booster-n">×0</small></span></button>
+      <button id="use-chungshim" class="use-btn" type="button" aria-label="멘탈 청심환 사용"><span class="ub-ico">🧪</span><span class="ub-col"><b>청심환</b><small id="use-chungshim-n">×0</small></span></button>
+      <button id="use-spray" class="use-btn" type="button" aria-label="빌런 퇴치제 사용"><span class="ub-ico">🧴</span><span class="ub-col"><b>퇴치제</b><small id="use-spray-n">×0</small></span></button>
+    </div>
   </div>
 
   <div id="toasts"></div>
@@ -102,9 +112,9 @@
   <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
   <div id="title-screen" class="screen home-screen">
     <div class="title-inner home-inner">
-      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.6</div>
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v6.0</div>
       <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
-      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 5종 · 🥷 몰래 잼민이 · ☀️종일 · ♾️무한</p>
+      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 패밀리 18종 · 🚬 흡연실 · 🌙야간 · ☀️종일 · ♾️무한</p>
       <!-- v5.6: 게임 모드 선택 3종 — 🌙 야간 알바(5분) / ☀️ 종일 알바(15분) / ♾️ 무한 모드 -->
       <div class="mode-pick" id="mode-pick" role="group" aria-label="게임 모드 선택">
         <button id="mode-night" class="mode-chip on" type="button" data-mode="night" aria-pressed="true"><span class="mc-ico">🌙</span><span class="mc-col"><b>야간 알바</b><small>5분 · 18~23시</small></span></button>
@@ -147,6 +157,13 @@
         <div class="gstep"><b>🛠️ 직접 수리</b><span>민원이 오면 해당 좌석으로 가서 🛠️ 수리! 재부팅·장비교체·에어컨·소음주의·영수증 미니게임.</span></div>
         <div class="gstep"><b>🪪 22:00 신분증 검사</b><span>10시 방송 후 안 나간 손님 전수 검사! 2008.01.01 이전 출생 = 성인, 미성년·위조는 입장/퇴실 컷!</span></div>
         <div class="gstep"><b>🤡 진상 빌런 5종</b><span>아줌마 외부 음식 · 키보드 난장판 · 게임 데타 · 유해 사이트(모자이크) · 잼민이 질주! 가까이 가서 대응 버튼으로 직접 미니게임을 해결하면 보너스 +₩2,000!<br /><b>🥷 몰래 들어온 잼민이</b> — 밤 10시 이후엔 잼민이 빌런이 희귀 이스터에그로 변장해 몰래 들어와요! 현장 적발 시 <b>단속 보너스 +₩3,000</b> + 입구로 퇴장!</span></div>
+        <div class="gstep"><b>🧒👩😎 v6.0 빌런 패밀리 18종!</b><span><b>🧒 잼민이 패밀리 6종</b>(18:00~21:59 자유입장 · 종일 13~16시 잼민이 타임) — 음료수 쏟기 · 술래잡기 질주 · 은신술(숨은 꼬마 탭해서 찾기) · 알바 방해(3연타) · 수학문제내기(3지선다) · 가로막기! / <b>👩 아줌마 패밀리 4종</b> — 냄새나는 한식(홍어·김치·청국장 랜덤: 반찬 치우고 환기) · 트름하기(창문+탈취제) · 다른 사람 훈수두기 · 코골면서 자기(톡톡 3연타)! / <b>😎 비행청소년 패밀리 5종</b>(21:00~ 성인 민폐 타임) — 욕하기 · 떠들기 · 다른 사람 방해 · 삥뜯기 · 싸우기(말리기 2회)! 기존 6종도 그대로, 빈도는 더 여유롭게!</span></div>
+        <div class="gstep"><b>🍳 v6.0 신메뉴 10종</b><span><b>조리 음식 3종</b> — 🍳 계란 볶음밥(볶기) · 🍗 냉동치킨(튀기기) · 🥟 냉동 만두(찜): 가스레인지 앞에서 재료 → 타이밍 존 → 마무리! / <b>🍿 과자 패러디 7종</b> — 새우꽝 · 포커칩 · 오육쯔 · 미쭈 · 감자꽝 · 원스틱 · 프링긁스: 진열대에서 집기 → 바코드 찍기 → 봉투에 담아 건네기! 빠른 서빙 보너스 +₩300! (모든 메뉴 판매액에 재료 원가 20% 자동 차감)</span></div>
+        <div class="gstep"><b>⚡ v6.0 상점 아이템 4종 · 💨 먼지 · 🚬 흡연실</b><span>🏪 상점·확장 → 🎒 아이템 탭! <b>⚡ 부스터</b>(60초 이동속도 +35% · 조리 속도 UP · 네온 트레일) · <b>🧪 멘탈 청심환</b>(멘탈 하트 +1 회복 · 최대 3개) · <b>🧴 빌런 퇴치제</b>(활성 진상 빌런 1명 즉시 퇴치) · <b>🖥️ 컴퓨터 업그레이드</b>(영구 Lv.1~5 · 렉/장비 고장 민원 대폭 감소)! 소모품은 플레이 중 <b>화면 왼쪽 아이템 바</b>에서 사용! <b>💨 먼지 뭉치</b>는 시간이 지나면 바닥/책상 옆에 최대 3개까지 쌓이고, 가까이 가서 2탭 청소하면 <b>+₩1,000</b>(청소 알바는 자동으로 정리)! 로비 오른쪽 <b>🚬 흡연실 유리 부스</b>에서는 꽁초 투기 · 문 열어놓고 피우기 · 미성년자 몰래 흡연 빌런이 드물게 발생해요!</span></div>
+        <div class="gstep"><b>💰 v6.0 2027년 최저시급 10,700원</b><span>내 기본 시급도 <b>2027년 공식 최저시급 10,700원/시간</b>! 직원 일급도 최저임금 기준으로 현실화 — 🧹 서빙·청소 알바 <b>₩32,100/일</b>(3시간 파트) · 🧑‍🍳 주방 조리 알바 <b>₩42,800/일</b>(4시간 파트) · 🪪 야간 매니저 <b>₩53,500/일</b>(5시간 파트)! 상점 카드와 정산표에 <b>2027 최저시급 10,700원 기준</b>이 표시돼요. (월급 수준 채용비 ₩1,200,000 / ₩1,800,000 / ₩2,500,000은 그대로!)</span></div>
+        <div class="gstep"><b>🧒🏃 잼민이 타임 & 안정적인 손님 회전 (v6.0)</b><span><b>잼민이 타임(13:00~15:59)</b>엔 작은 체형·밝은 옷·모자 차림의 <b>잼민이 손님이 대거 입장</b>하고 잼민이 패밀리 빌런(음료수 쏟기·술래잡기·은신술·알바 방해·수학문제내기·가로막기)이 확실히 더 자주 등장해요! 입구 대기 슬롯 4개 · 빈자리 대기는 30초 · <b>더러운 빈자리는 자동 정리</b> · 안전 워치독이 키오스크에 멈춘 손님을 좌석으로 보내 손님이 끊기지 않아요!</span></div>
+        <div class="gstep"><b>🍽️ v6.0 쟁반 멀티 서빙 (최대 4개!)</b><span>이제 쟁반에 음식을 <b>한 번에 4개까지</b> 담아서 한 바퀴에 쭉 배달할 수 있어요! 완성 트레이에서 [🍽️ 픽업]으로 쟁반이 가득 찰 때까지 계속 담고(머리 위 <b>🍽️ 2/4</b> 칩·상단 쟁반 칩에 표시), 손님 좌석에 가까이 가면 <b>그 좌석 주문과 일치하는 아이템만 자동으로 찾아</b> [🍽️ 서빙]! 다른 좌석 음식은 쟁반에 남아 있어요!</span></div>
+        <div class="gstep"><b>👤 로그인 · 회원가입</b><span>게스트로 먼저 즐겨도 돼요! 나중에 <b>회원가입</b>하면 그동안 모은 <b>돈·일차·직원·좌석·PC 업그레이드·소모품</b>이 <b>하나도 초기화되지 않고 그대로 새 계정에 연동</b>돼요. (🌙 밤수 · 💰 돈수 랭킹에도 바로 반영!)</span></div>
         <div class="gstep"><b>🪑 좌석 확장</b><span>1일차엔 A열(1~5번) 5석만 오픈! 🏪 상점·확장 탭에서 B열(6~10번)·C열(11~17번)·D열(18~24번)을 넓혀 24석 만석 PC방으로 키워요!</span></div>
         <div class="gstep"><b>🎮 게임 모드 3종</b><span>홈에서 골라서 출근! <b>🌙 야간 알바(5분)</b> = 18:00~23:00 · 22:00 신분증 컷 · 🥷 몰래 잼민이 / <b>☀️ 종일 알바(15분)</b> = 07:00~24:00 4타임! 🌅아침(07~12 한산·라면·커피) → 🌤아침 마무리(12~13) → 🏃잼민이 타임(13~16 잼민이 질주·소음·음료/소떡소떡 폭주) → 🖥️평범 타임(16~21) → 🚨성인 민폐 타임(21~24 성인 진상 5종 폭주 + 22:00 신분증 컷 + 🥷 몰래 잼민이!) / <b>♾️ 무한 모드</b> = 종일 4타임을 멘탈 ❤️3이 0이 될 때까지 Day 1→2→3… 무한 반복(24:00마다 일일 정산 · 🌙 밤수 +1 · 멘탈 0이면 최종 정산)!</span></div>
         <div class="gstep"><b>👤 로그인 · 🏆 밤수·돈수 랭킹</b><span>홈의 <b>👤 로그인</b>으로 가입하면 기록이 클라우드에 자동 저장되고, <b>🏆 랭킹</b>에서 친구들과 <b>🌙 밤수(버틴 최고 일차)</b> · <b>💰 돈수(누적 벌어들인 돈)</b>를 겨뤄요! 로그인 없이 게스트로도 그냥 즐길 수 있어요.</span></div>
@@ -254,6 +271,24 @@
     </div>
   </div>
 
+  <!-- 🍿 v6.0: 과자 패러디 빠른 서빙 미니게임 모달 (진열대 집기 → 바코드 → 봉투 건네기) -->
+  <div id="snack-modal" class="modal hidden">
+    <div class="cook-wrap snack-wrap">
+      <div class="cook-head">
+        <div class="cook-title"><span id="snack-icon">🍿</span> <span id="snack-name">새우꽝</span> 계산 <span id="snack-seat">1번</span></div>
+        <div class="cook-stars" id="snack-stars"></div>
+      </div>
+      <div class="cook-steps" id="snack-steps"></div>
+      <div class="snack-stage" id="snack-stage"></div>
+      <div class="cook-hint" id="snack-hint">…</div>
+      <div class="cook-actions" id="snack-actions"></div>
+      <div class="cook-result hidden" id="snack-result">
+        <div class="cr-stamp" id="snack-stamp">빠른 서빙!</div>
+        <div class="cr-sub" id="snack-sub"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- 🛠️ v5.2: 직접 수리 미니게임 모달 (재부팅 / 마우스·키보드 교체 / 에어컨 / 소음 주의 / 영수증·휴지·충전) -->
   <div id="repair-modal" class="modal hidden">
     <div class="rep-wrap">
@@ -318,11 +353,12 @@
         <button id="shop-close" class="shop-close" type="button" aria-label="상점 닫기">✕</button>
       </div>
       <div class="shop-wallet"><span>💰 보유 자금</span><b id="shop-wallet-val">₩0</b></div>
-      <div class="shop-tabs">
+      <div class="shop-tabs shop-tabs3">
         <button id="shop-tab-staff" class="shop-tab on" type="button">🧑‍💼 직원 고용</button>
         <button id="shop-tab-extend" class="shop-tab" type="button">🪑 좌석 확장</button>
+        <button id="shop-tab-items" class="shop-tab" type="button">🎒 아이템</button>
       </div>
-      <div class="shop-note">⏸ 상점을 여는 동안 알바는 잠시 멈춰요 · 직원 <b>채용비는 월급 수준의 일회성 비용</b> · 고용하면 매일 정산 때 <b>일급(월급 ÷ 30)</b>이 자동 지급돼요! · 좌석 확장은 <b>영구 해금</b></div>
+      <div class="shop-note">⏸ 상점을 여는 동안 알바는 잠시 멈춰요 · <b>2027 최저시급 10,700원 기준</b> — 직원 일급 서빙·청소 <b>₩32,100/일</b>(3h) · 조리 <b>₩42,800/일</b>(4h) · 야간매니저 <b>₩53,500/일</b>(5h) · 채용비는 월급 수준의 일회성 비용! · 좌석 확장·컴퓨터 업그레이드는 <b>영구 적용</b></div>
       <div id="shop-list" class="shop-list"></div>
       <div class="shop-foot">정산할 때 오늘 번 돈에서 재료 원가 20%와 직원 일급을 빼고, 실수령액이 보유 자금(지갑)에 차곡차곡 쌓여요!</div>
     </div>
@@ -360,7 +396,7 @@
         <div id="auth-msg" class="auth-msg"></div>
         <button id="auth-submit" class="btn btn-primary auth-submit" type="button">로그인</button>
       </div>
-      <div class="auth-foot">게스트로도 그냥 즐길 수 있어요 · 로그인 기록은 이 기기에도 남아요</div>
+      <div class="auth-foot" id="auth-foot">✨ 게스트로 하던 기록(돈·일차·직원·좌석·업그레이드)이 그대로 이어져요!</div>
     </div>
   </div>
 
@@ -411,7 +447,7 @@
     </div>
   </div>
 
-  <script src="three.min.js"></script>
-  <script src="app.js"></script>
+  <script src="three.min.js?v=6.0"></script>
+  <script src="app.js?v=6.0"></script>
 </body>
 </html>
