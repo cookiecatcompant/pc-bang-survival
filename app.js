@@ -3582,7 +3582,7 @@ function spawnGuest() {
   S.guests.push(guest);
   S.stats.guests++;
   Sound.doorBell();
-  // 22:00 전(21:30~21:59)은 자유입장! 신분증 검사 없이 바로 들어가 키오스크 결제 후 착석
+  // 22:00 전(18:00~21:59)은 자유입장! 신분증 검사 없이 바로 들어가 키오스크 결제 후 착석
   if (guest.free) spawnFloat('🎮 자유입장!', [guest.x, 1.72, guest.z], '#9fe8ff', 0.9);
 }
 function sendGuestAway(g) {
