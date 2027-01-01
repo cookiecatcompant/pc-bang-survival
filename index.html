@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PC방에서 살아남기 v6.0 대규모 확장팩 · 오프라인 단일 번들. v6.0: 3종 빌런 패밀리 15종(잼민이 6·아줌마 4·비행청소년 5) + 흡연실 전용 3종 · 음식 10종(조리 3·과자 패러디 7) · 2027 최저시급 10,700원 · 상점 아이템 4종(부스터·청심환·빌런 퇴치제·컴퓨터 업그레이드 Lv.1~5) · 먼지 쏠임 시스템 · 흡연실 유리 부스. v5.6: 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈) · v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 한 판 5분(참여 300초 · 현실 1분=게임 1시간 · 18:00~23:00) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<!-- PC방에서 살아남기 v6.0.1 대규모 확장팩 · 오프라인 단일 번들. v6.0.1: 🧒 잼민이 모드(5분 · 13:00~18:00 하교 러시 · 손님 100% 잼민이 · 빌런 100% 잼민이 패밀리 6종) + 실시간 랭킹 Render 이전(https://cookie-cat-adventure.onrender.com/api/pcbang) · 캐시버스팅 v=6.0.1. v6.0: 3종 빌런 패밀리 15종(잼민이 6·아줌마 4·비행청소년 5) + 흡연실 전용 3종 · 음식 10종(조리 3·과자 패러디 7) · 2027 최저시급 10,700원 · 상점 아이템 4종(부스터·청심환·빌런 퇴치제·컴퓨터 업그레이드 Lv.1~5) · 먼지 쏠임 시스템 · 흡연실 유리 부스. v5.6: 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈) · v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 한 판 5분(참여 300초 · 현실 1분=게임 1시간 · 18:00~23:00) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
 <html lang="ko" data-wide>
 <head>
   <meta charset="UTF-8" />
@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05060f" />
   <title>PC방에서 살아남기</title>
-  <link rel="stylesheet" href="style.css?v=6.0" />
+  <link rel="stylesheet" href="style.css?v=6.0.1" />
 </head>
 <body>
   <div id="stage">
@@ -112,14 +112,15 @@
   <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
   <div id="title-screen" class="screen home-screen">
     <div class="title-inner home-inner">
-      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v6.0</div>
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v6.0.1</div>
       <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
-      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 패밀리 18종 · 🚬 흡연실 · 🌙야간 · ☀️종일 · ♾️무한</p>
-      <!-- v5.6: 게임 모드 선택 3종 — 🌙 야간 알바(5분) / ☀️ 종일 알바(15분) / ♾️ 무한 모드 -->
+      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 패밀리 18종 · 🚬 흡연실 · 🌙야간 · ☀️종일 · ♾️무한 · 🧒잼민이</p>
+      <!-- v6.0.1: 게임 모드 선택 4종 — 🌙 야간(5분) / ☀️ 종일(15분) / ♾️ 무한 / 🧒 잼민이(5분) -->
       <div class="mode-pick" id="mode-pick" role="group" aria-label="게임 모드 선택">
         <button id="mode-night" class="mode-chip on" type="button" data-mode="night" aria-pressed="true"><span class="mc-ico">🌙</span><span class="mc-col"><b>야간 알바</b><small>5분 · 18~23시</small></span></button>
         <button id="mode-fullday" class="mode-chip" type="button" data-mode="fullday" aria-pressed="false"><span class="mc-ico">☀️</span><span class="mc-col"><b>종일 알바</b><small>15분 · 07~24시</small></span></button>
         <button id="mode-endless" class="mode-chip" type="button" data-mode="endless" aria-pressed="false"><span class="mc-ico">♾️</span><span class="mc-col"><b>무한 모드</b><small>15분×∞ · 멘탈 0까지</small></span></button>
+        <button id="mode-kidmode" class="mode-chip" type="button" data-mode="kidmode" aria-pressed="false"><span class="mc-ico">🧒</span><span class="mc-col"><b>잼민이 모드</b><small>5분 · 13~18시</small></span></button>
       </div>
       <div class="mode-desc" id="mode-desc">🌙 야간 알바 — 18:00~23:00 · 야간 단속 · 🥷 몰래 잼민이</div>
       <!-- v5.6: 로그인 칩 — 로그인 후엔 👤 닉네임 (누르면 프로필/동기화/로그아웃 모달) -->
@@ -165,7 +166,7 @@
         <div class="gstep"><b>🍽️ v6.0 쟁반 멀티 서빙 (최대 4개!)</b><span>이제 쟁반에 음식을 <b>한 번에 4개까지</b> 담아서 한 바퀴에 쭉 배달할 수 있어요! 완성 트레이에서 [🍽️ 픽업]으로 쟁반이 가득 찰 때까지 계속 담고(머리 위 <b>🍽️ 2/4</b> 칩·상단 쟁반 칩에 표시), 손님 좌석에 가까이 가면 <b>그 좌석 주문과 일치하는 아이템만 자동으로 찾아</b> [🍽️ 서빙]! 다른 좌석 음식은 쟁반에 남아 있어요!</span></div>
         <div class="gstep"><b>👤 로그인 · 회원가입</b><span>게스트로 먼저 즐겨도 돼요! 나중에 <b>회원가입</b>하면 그동안 모은 <b>돈·일차·직원·좌석·PC 업그레이드·소모품</b>이 <b>하나도 초기화되지 않고 그대로 새 계정에 연동</b>돼요. (🌙 밤수 · 💰 돈수 랭킹에도 바로 반영!)</span></div>
         <div class="gstep"><b>🪑 좌석 확장</b><span>1일차엔 A열(1~5번) 5석만 오픈! 🏪 상점·확장 탭에서 B열(6~10번)·C열(11~17번)·D열(18~24번)을 넓혀 24석 만석 PC방으로 키워요!</span></div>
-        <div class="gstep"><b>🎮 게임 모드 3종</b><span>홈에서 골라서 출근! <b>🌙 야간 알바(5분)</b> = 18:00~23:00 · 22:00 신분증 컷 · 🥷 몰래 잼민이 / <b>☀️ 종일 알바(15분)</b> = 07:00~24:00 4타임! 🌅아침(07~12 한산·라면·커피) → 🌤아침 마무리(12~13) → 🏃잼민이 타임(13~16 잼민이 질주·소음·음료/소떡소떡 폭주) → 🖥️평범 타임(16~21) → 🚨성인 민폐 타임(21~24 성인 진상 5종 폭주 + 22:00 신분증 컷 + 🥷 몰래 잼민이!) / <b>♾️ 무한 모드</b> = 종일 4타임을 멘탈 ❤️3이 0이 될 때까지 Day 1→2→3… 무한 반복(24:00마다 일일 정산 · 🌙 밤수 +1 · 멘탈 0이면 최종 정산)!</span></div>
+        <div class="gstep"><b>🎮 게임 모드 4종</b><span>홈에서 골라서 출근! <b>🌙 야간 알바(5분)</b> = 18:00~23:00 · 22:00 신분증 컷 · 🥷 몰래 잼민이 / <b>☀️ 종일 알바(15분)</b> = 07:00~24:00 4타임! 🌅아침(07~12 한산·라면·커피) → 🌤아침 마무리(12~13) → 🏃잼민이 타임(13~16 잼민이 질주·소음·음료/소떡소떡 폭주) → 🖥️평범 타임(16~21) → 🚨성인 민폐 타임(21~24 성인 진상 5종 폭주 + 22:00 신분증 컷 + 🥷 몰래 잼민이!) / <b>♾️ 무한 모드</b> = 종일 4타임을 멘탈 ❤️3이 0이 될 때까지 Day 1→2→3… 무한 반복(24:00마다 일일 정산 · 🌙 밤수 +1 · 멘탈 0이면 최종 정산)! / <b>🧒 잼민이 모드(5분)</b> = <b>13:00~18:00 하교 러시!</b> 손님 <b>100% 작은 체형 잼민이</b> · 빌런 <b>100% 잼민이 패밀리 6종</b>(음료수 쏟기·술래잡기·은신술·알바 방해·수학문제내기·가로막기) · 음료·과자·소떡소떡 주문 폭주! 상단 배지 <b>🧒 잼민이 모드</b> 고정!</span></div>
         <div class="gstep"><b>👤 로그인 · 🏆 밤수·돈수 랭킹</b><span>홈의 <b>👤 로그인</b>으로 가입하면 기록이 클라우드에 자동 저장되고, <b>🏆 랭킹</b>에서 친구들과 <b>🌙 밤수(버틴 최고 일차)</b> · <b>💰 돈수(누적 벌어들인 돈)</b>를 겨뤄요! 로그인 없이 게스트로도 그냥 즐길 수 있어요.</span></div>
       </div>
       <button id="guide-ok" class="btn btn-primary guide-ok" type="button">알겠어요!</button>
@@ -447,7 +448,7 @@
     </div>
   </div>
 
-  <script src="three.min.js?v=6.0"></script>
-  <script src="app.js?v=6.0"></script>
+  <script src="three.min.js?v=6.0.1"></script>
+  <script src="app.js?v=6.0.1"></script>
 </body>
 </html>

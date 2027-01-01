@@ -244,7 +244,7 @@ const K = {
   BANNER: 'pcbang_banner',        // v5: 홍보 배너 업그레이드(0/1)
   JOY: 'pcbang_joy_enabled',      // v5.1: 조이스틱 ON/OFF 선택 (기본 ON = '1')
   UNLOCK: 'pcbang_unlock',        // v5.5: 확장 해금한 좌석 구역(예: 'A,B,C')
-  MODE: 'pcbang_mode',            // v5.6: 선택한 게임 모드 ('night' | 'fullday' | 'endless')
+  MODE: 'pcbang_mode',            // v5.6: 선택한 게임 모드 ('night' | 'fullday' | 'endless' | 'kidmode')
   BOOSTER: 'pcbang_booster',      // v6.0: ⚡ 부스터 보유 수량 (소모품)
   CHUNGSHIM: 'pcbang_chungshim',  // v6.0: 🧪 멘탈 청심환 보유 수량 (최대 3)
   SPRAY: 'pcbang_spray',          // v6.0: 🧴 빌런 퇴치제 보유 수량
@@ -598,9 +598,17 @@ const GAME_MODES = {
     scaleLabel: '한 판 15분=게임 17시간',
     title: '종일 알바 4타임이 멘탈 0까지 Day 1→2→3… 무한 반복!',
     desc: '❤️3(멘탈 유지)으로 종일 4타임 반복 · 24:00마다 일일 정산 + 🌙밤수 +1 · 멘탈 0이면 최종 정산!'
+  },
+  // v6.0.1: 🧒 잼민이 모드(5분) — 13:00~18:00 하교 러시! 손님 100% 작은 체형 잼민이 · 빌런 100% 잼민이 패밀리 6종
+  kidmode: {
+    id: 'kidmode', icon: '🧒', name: '잼민이 모드', chip: '잼민이', badge: '5분',
+    startMin: 13 * 60, endMin: 18 * 60, nightMin: 24 * 60, shiftLen: 300,
+    scaleLabel: '1분=1시간 · 13:00~18:00',
+    title: '13:00~18:00 · 하교 러시! 손님 100% 잼민이 · 빌런 잼민이 패밀리 6종 폭주',
+    desc: '하교 러시! 손님 100% 작은 잼민이 · 빌런 100% 잼민이 패밀리 6종 · 음료·과자·소떡소떡 주문 폭주 (한 판 5분)'
   }
 };
-const GAME_MODE_IDS = ['night', 'fullday', 'endless'];
+const GAME_MODE_IDS = ['night', 'fullday', 'endless', 'kidmode'];
 function modeIdOf(id) { return GAME_MODES[id] ? id : 'night'; }
 function selectedModeId() { try { return modeIdOf(store.getStr(K.MODE, 'night')); } catch (e) { return 'night'; } }
 function selectedMode() { return GAME_MODES[selectedModeId()]; }
@@ -609,6 +617,10 @@ function setSelectedMode(id) { id = modeIdOf(id); store.set(K.MODE, id); return 
 /* v5.6: 종일/무한 모드 4단계 실시간 타임존 (게임 분 기준)
    07:00~12:00 🌅 아침 타임 / 12:00~13:00 🌤 아침 마무리(점심으로 넘어가는 구간)
    13:00~16:00 🏃 잼민이 타임 / 16:00~21:00 🖥️ 평범 타임 / 21:00~24:00 🚨 성인 민폐 타임 */
+// v6.0.1: 🧒 잼민이 모드 전용 타임존 — 13:00~18:00 내내 잼민이 러시!
+const KIDMODE_ZONES = [
+  { id: 'kidmode', from: 13 * 60, to: 18 * 60 + 1 }
+];
 const ZONE_SPANS = [
   { id: 'morning', from: 7 * 60, to: 12 * 60 },
   { id: 'morningLate', from: 12 * 60, to: 13 * 60 },
@@ -634,6 +646,13 @@ const ZONES = {
     desc: '하교 러시! 잼민이 질주·소음 민원·음료/소떡소떡 주문 폭주',
     guestGap: 0.68, angryGap: 0.66, adultW: 0.25, kidW: 9.0, noiseW: 3.2,   // v6.0 (#15651): 잼민이 타임 — 손님 유입↑ · 잼민이 패밀리 빌런 가중치 대폭↑ (동시 상한 maxAngry 유지)
     orderW: { soup: 0.8, stir: 1.1, side: 2.4, sotteok: 4.6, chicken: 1.4, drink: 2.6, cola: 3.0, cider: 2.6, icetea: 2.4, ame: 0.8, saewook: 3.4, pokerchip: 3.0, oyuts: 2.8, mijju: 2.4 }
+  },
+  // v6.0.1: 🧒 잼민이 모드 — 13:00~18:00 하교 러시 · 음료·과자·소떡소떡 주문 비중 UP
+  kidmode: {
+    id: 'kidmode', label: '🧒 잼민이 모드', tone: 'kid',
+    desc: '하교 러시! 손님 100% 잼민이 · 잼민이 빌런 6종 · 음료·과자·소떡소떡 주문 폭주',
+    guestGap: 0.68, angryGap: 0.66, adultW: 0, kidW: 9.0, noiseW: 3.2,
+    orderW: { soup: 0.4, stir: 0.7, cook: 0.4, side: 1.6, sotteok: 5.5, chicken: 1.3, drink: 4.0, cola: 5.0, cider: 4.4, icetea: 4.0, ame: 0.6, hotsix: 1.4, snack: 3.6, saewook: 4.4, pokerchip: 3.8, oyuts: 3.2, mijju: 2.8 }
   },
   normal: {
     id: 'normal', label: '🖥️ 평범 타임', tone: 'normal',
@@ -871,11 +890,15 @@ function makeGuestData(cfg) {
   let look = randomLook();
   // v6.0 (#15651): 🏃 잼민이 타임(13:00~15:59)엔 일반 손님 외형도 작은 체형 잼민이 비율을 확 높인다!
   let kid = false;
+  // v6.0.1: 🧒 잼민이 모드 — 손님 100%가 작은 체형(scale 0.62) 잼민이!
+  if (cfg && cfg.isKid) { kid = true; look = makeKidLookV6(); type = 'minor'; }
   try {
-    const z0 = zoneNow();
-    const gm = gameMinutesAt(S.time);
-    const inKid = (z0 && z0.id === 'kid') || (gm >= 13 * 60 && gm < 16 * 60);
-    if (inKid && Math.random() < ((z0 && z0.id === 'kid') ? 0.72 : 0.55)) { kid = true; look = makeKidLookV6(); type = 'minor'; }
+    if (!kid) {
+      const z0 = zoneNow();
+      const gm = gameMinutesAt(S.time);
+      const inKid = (z0 && z0.id === 'kid') || (gm >= 13 * 60 && gm < 16 * 60);
+      if (inKid && Math.random() < ((z0 && z0.id === 'kid') ? 0.72 : 0.55)) { kid = true; look = makeKidLookV6(); type = 'minor'; }
+    }
   } catch (e) {}
   if (!kid && type === 'minor' && Math.random() < 0.3) look.beard = Math.random() < 0.5 ? 'mustache' : 'marker'; // 2010년생인데 수염?!
   if (kid) look.beard = 'none';
@@ -908,12 +931,13 @@ function dayConfig(day, modeId) {
   // 게임 시간 기준 근무시간이 모드별로 정해져 있어 기본 시급(2027 최저시급 10,700원/h)·PC 이용료(1,500원/h)·보너스 밸런스는 모드가 달라도 동일한 공식!
   modeId = modeIdOf(modeId || selectedModeId());
   const M = GAME_MODES[modeId];
-  const isFull = M.id !== 'night';
-  const spanMin = M.endMin - M.startMin;                       // 야간: 300분 · 종일/무한: 1020분
+  const isKid = M.id === 'kidmode';                             // v6.0.1: 🧒 잼민이 모드(5분 · 13:00~18:00)
+  const isFull = (M.id === 'fullday' || M.id === 'endless');    // 종일/무한만 4단계 타임존
+  const spanMin = M.endMin - M.startMin;                       // 야간/잼민이: 300분 · 종일/무한: 1020분
   const secPerGameMin = M.shiftLen / spanMin;                  // 야간: 1초 · 종일/무한: ≈0.882초 (1 게임분당 현실 초)
   const secPerGameHour = M.shiftLen / (spanMin / 60);          // 야간: 60초 · 종일/무한: ≈52.94초 (1 게임시간당 현실 초)
   return {
-    gameMode: M.id, isFull: isFull, isEndless: M.id === 'endless',
+    gameMode: M.id, isFull: isFull, isEndless: M.id === 'endless', isKid: isKid,
     startMin: M.startMin,
     endMin: M.endMin,
     nightMin: M.nightMin,
@@ -921,8 +945,9 @@ function dayConfig(day, modeId) {
     secPerGameHour: secPerGameHour,
     pcRatePerHour: TIME_SCALE.pcRatePerHour,
     shiftLen: M.shiftLen,
-    scaleLabel: isFull ? '한 판 15분=게임 17시간' : '1분=1시간',
-    zones: isFull ? ZONE_SPANS : null,
+    scaleLabel: isKid ? '1분=1시간 · 13:00~18:00' : (isFull ? '한 판 15분=게임 17시간' : '1분=1시간'),
+    zones: isFull ? ZONE_SPANS : (isKid ? KIDMODE_ZONES : null),
+    kidOrderW: isKid ? ZONES.kidmode.orderW : null,
     mentalMax: M.id === 'endless' ? 3 : Math.min(5, 3 + Math.floor((day - 1) / 2)),
     guestInterval: Math.max(7.5, 18 - (day - 1) * 1.6),          // Day1 18초 간격 (타임존 배율은 zone.guestGap)
     // v5.3: 손님 인내심 전반 ×1.6~1.8 (음식 주문 +70% · 민원/수리 +75% · 신분증 +60%)
@@ -943,8 +968,8 @@ function dayConfig(day, modeId) {
     // v5.3: 문 앞 신분증 검사 대기 인내심(고정) — 통과 후 빈자리 대기 30초
     guestPatience: 42,
     passedPatience: 30,                                       // v6.0 (#15651): 빈자리 대기 48→30초 (문 앞 적체 완화)
-    adultRate: Math.max(0.42, 0.58 - (day - 1) * 0.03),
-    minorRate: 0.3,
+    adultRate: isKid ? 0 : Math.max(0.42, 0.58 - (day - 1) * 0.03),   // v6.0.1: 잼민이 모드 — 성인 0% · 잼민이 100%
+    minorRate: isKid ? 1 : 0.3,
     // v5: 카운터 POS 민원 접수 간격 · 인내심
     complainFirst: () => rnd(10, 18),                         // v5.6: 한 판 5분 템포
     complainEvery: () => rnd(17, 30),
@@ -4459,7 +4484,7 @@ function spawnHiredStaff() {
 function updateShiftScaleLabel() {
   const el = $('shift-scale');
   const c = S.cfg || dayConfig(1);
-  const head = c.gameMode === 'endless' ? '⏱ ♾️ 무한 모드 · 한 바퀴 15분(게임 07:00~24:00)' : (c.isFull ? '⏱ ☀️ 종일 알바 · 한 판 15분 = 게임 17시간(07:00~24:00)' : '⏱ 1분 = 1시간 · 한 판 5분');
+  const head = c.gameMode === 'endless' ? '⏱ ♾️ 무한 모드 · 한 바퀴 15분(게임 07:00~24:00)' : (c.gameMode === 'kidmode' ? '⏱ 🧒 잼민이 모드 · 한 판 5분(게임 13:00~18:00)' : (c.isFull ? '⏱ ☀️ 종일 알바 · 한 판 15분 = 게임 17시간(07:00~24:00)' : '⏱ 1분 = 1시간 · 한 판 5분'));
   if (el) el.textContent = head + ' · PC 이용료 ₩' + Math.round(c.pcRatePerHour).toLocaleString('en-US') + '/h' + (S.pcBoost ? ' · 📣 +33%' : '');
 }
 
@@ -5325,6 +5350,8 @@ const ADULT_VILLAINS = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult
 // v6.0: 시간대 가용성 — 잼민이 패밀리는 13:00~21:59, 비행청소년 패밀리는 21:00~24:00 (야간 22:00 이후는 기존 🥷 몰래 잼민이 희귀 유지)
 function villainAvailable(kind, gmin) {
   const fam = VILLAIN_FAMILY[kind] || 'base';
+  // v6.0.1: 🧒 잼민이 모드 — 빌런 100% 잼민이 패밀리 6종만 등장!
+  if (typeof S !== 'undefined' && S && S.cfg && S.cfg.isKid) return fam === 'kid';
   // v6.0: running_kid(술래잡기 질주)는 22:00 이후엔 pickVillainKind에서 '🥷 몰래 잼민이 28% / 다른 성인 빌런 재추첨'으로 처리 → 13:00~24:00 백에 포함
   if (kind === 'running_kid') return gmin >= 13 * 60;
   if (fam === 'kid') return gmin >= 13 * 60 && gmin < 22 * 60;
@@ -7523,6 +7550,13 @@ function updateHudFrame() {
   const gmin = gameMinutesAt(S.time);
   const ck = fmtClockMin(gmin);
   if (ck !== lastClock) { lastClock = ck; const el = $('hud-clock'); if (el) el.textContent = ck; }
+  if (S.cfg.isKid) {
+    // v6.0.1: 🧒 잼민이 모드 — 상단 배지 '🧒 잼민이 모드' 고정 (13:00~18:00 내내)
+    const z = zoneAt(S.time) || ZONES.kidmode;
+    if (z.id !== S.zone) applyZone(z, S.time < 0.25);
+    if (lastClockNight !== false) { lastClockNight = false; const el = $('hud-clock'); if (el) el.classList.remove('night'); }
+    return;
+  }
   if (S.cfg.isFull) {
     const z = zoneAt(S.time) || ZONES.normal;
     if (z.id !== S.zone) applyZone(z, S.time < 0.25);   // 출근 직후 첫 세팅은 조용히, 이후 전환은 토스트+효과음+조명!
@@ -7846,6 +7880,7 @@ function startRun(day) {
   Sound.doorBell();
   const gmin = gameMinutesAt(S.cfg.shiftLen);
   if (S.cfg.isEndless) toast('♾️ 무한 모드 ' + S.day + '일차 출근! ❤️' + S.mental + '/' + S.mentalMax + ' · 24:00까지 버티면 🌙 밤수 +1 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2600);
+  else if (S.cfg.isKid) toast('🧒 잼민이 모드 ' + S.day + '일차 출근! 13:00 하교 러시 — 잼민이 100% · 잼민이 빌런 6종 폭주! (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2800);
   else if (S.cfg.isFull) toast('☀️ 종일 알바 ' + S.day + '일차 출근! 07:00 아침 타임 → 13:00 잼민이 → 16:00 평범 → 21:00 성인 민폐 → ' + fmtClockMin(gmin) + ' 퇴근', 'gold', 2800);
   else toast(S.day + '일차 출근! ' + fmtClockMin(S.cfg.startMin) + ' 자유입장 → 22:00 신분증 컷 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2200);
 }
@@ -7940,7 +7975,7 @@ function goTitle() {
 }
 /* ---- v5.6: 홈 모드 선택 UI (🌙 야간 5분 / ☀️ 종일 15분 / ♾️ 무한) ---- */
 const ModeUI = {
-  ids: ['night', 'fullday', 'endless'],
+  ids: ['night', 'fullday', 'endless', 'kidmode'],
   sync: function () {
     const id = selectedModeId();
     const M = GAME_MODES[id];
@@ -8100,7 +8135,7 @@ function endShift(reason) {
     lines += row('♾️ 무한 모드 최종 기록', '도달 ' + S.day + '일차에서 멘탈 0 · 이번 판 ' + fmtWon(total) + ' · 누적 지갑 ' + fmtWon(walletNow), '🌙 ' + S.day + '일차');
   }
   $('receipt-lines').innerHTML = lines;
-  const modeTag = cfg.isEndless ? ('♾️ 무한 모드' + (reason === 'fired' ? ' 최종 정산' : (reason === 'done' ? ' 일일 정산' : ' 조기 정산'))) : (cfg.isFull ? '☀️ 종일 알바' : '🌙 야간 알바');
+  const modeTag = cfg.isEndless ? ('♾️ 무한 모드' + (reason === 'fired' ? ' 최종 정산' : (reason === 'done' ? ' 일일 정산' : ' 조기 정산'))) : (cfg.isKid ? '🧒 잼민이 모드' : (cfg.isFull ? '☀️ 종일 알바' : '🌙 야간 알바'));
   $('receipt-day').textContent = modeTag + ' DAY ' + S.day + ' · 교대 ' + cfg.shiftLen + '초 = 게임 ' + fmtClockMin(cfg.startMin) + '~' + fmtClockMin(gameMinutesAt(cfg.shiftLen)) + ' (' + cfg.scaleLabel + ') · 최고 콤보 ' + S.maxCombo;
   $('receipt-total').textContent = fmtWon(total);
   $('receipt-hourly').textContent = '환산 시급 ' + fmtWon(hourly) + ' / 게임 1시간 기준';
@@ -9359,6 +9394,7 @@ function updateSmokeRoom(dt) {
     if (sv.t <= 0) smokeVillainFail(sv);
   }
   if (SmokeRoom.active.length >= 1) return;
+  if (S.cfg && S.cfg.isKid) return;   // v6.0.1: 🧒 잼민이 모드 — 빌런은 잼민이 패밀리 6종만!
   if (SmokeRoom.nextT <= 0) return;   // startRun에서 예약
   SmokeRoom.nextT -= dt;
   if (SmokeRoom.nextT <= 0) { SmokeRoom.nextT = rnd(55, 90); if (S.mode === 'playing') spawnSmokeVillain(); }
@@ -10052,8 +10088,8 @@ function safeStart(e) {
   }
 }
 bindTapButton($('btn-start'), function (e) { safeStart(e); });
-// v5.6: 홈 모드 선택 칩 3종
-['night', 'fullday', 'endless'].forEach(function (mk) {
+// v5.6: 홈 모드 선택 칩 4종 (v6.0.1: 🧒 잼민이 모드 추가)
+GAME_MODE_IDS.forEach(function (mk) {
   bindTapButton($('mode-' + mk), function () { ModeUI.select(mk); });
 });
 bindTapButton($('btn-reset-day'), function () { try { Sound.ui(); S.modal = 'reset'; const rm = $('reset-confirm'); if (rm) rm.classList.remove('hidden'); } catch (e) {} });
@@ -11498,14 +11534,14 @@ function frame(now) {
 
 /* =========================================================
    v5.6: 👤 로그인(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수 · 💰 돈수
-   - API: PCBANG_API (Railway 의 쿠키 고양이 서버에 /api/pcbang/* 로 분리된 PC방 전용 API)
+   - API: PCBANG_API (Render 평생 무료 서버 https://cookie-cat-adventure.onrender.com 의 /api/pcbang/* PC방 전용 API)
    - 게스트 플레이 가능: 로그인 전에는 네트워크를 전혀 쓰지 않고 이 기기의 localStorage 에만 저장
    - 로그인하면: 로컬 ↔ 클라우드 진행도를 안전하게 병합(최고기록 MAX · 고용/해금 합집합) → 자동 저장
      · 🌙 밤수(best_nights) = 버틴 최고 일차 (pcbang_best_day)
      · 💰 돈수(best_money)  = 누적 벌어들인 돈 (pcbang_total_pay)
    - 네트워크 오류 · 오프라인(file://) · 타임아웃은 전부 조용히 무시 — 게임은 절대 멈추지 않음
    ========================================================= */
-const PCBANG_API = 'https://web-production-6003f8bf.up.railway.app/api/pcbang';
+const PCBANG_API = 'https://cookie-cat-adventure.onrender.com/api/pcbang';
 var PCBANG_SYNC = null;
 
 // localStorage 의 진행도 키가 바뀌면(정산·구매·해금·초기화 …) 자동으로 디바운스 저장 예약
@@ -11522,6 +11558,7 @@ var PCBANG = (function () {
   'use strict';
   const AUTH_KEY = 'pcbang_auth';
   const API_TIMEOUT = 7000;
+  const API_RETRY_TIMEOUT = 28000;   // v6.0.1: Render 무료 서버 콜드 스타트 대비 — 타임아웃 시 한 번 더 길게 재시도
   const OVERLAYS = ['auth', 'profile', 'rank'];
   let auth = null;                 // { token, username, display_name }
   let inited = false;
@@ -11636,7 +11673,7 @@ var PCBANG = (function () {
       if (typeof p.booster === 'number') { const v = fmtInt(p.booster, 0, 99); if (v > Items.get(K.BOOSTER)) store.set(K.BOOSTER, v); }
       if (typeof p.chungshim === 'number') { const v = fmtInt(p.chungshim, 0, 99); if (v > Items.get(K.CHUNGSHIM)) store.set(K.CHUNGSHIM, v); }
       if (typeof p.spray === 'number') { const v = fmtInt(p.spray, 0, 99); if (v > Items.get(K.SPRAY)) store.set(K.SPRAY, v); }
-      if (typeof p.mode === 'string' && (p.mode === 'night' || p.mode === 'fullday' || p.mode === 'endless')) {
+      if (typeof p.mode === 'string' && (p.mode === 'night' || p.mode === 'fullday' || p.mode === 'endless' || p.mode === 'kidmode')) {
         // 모드는 로컬 선택을 우선 유지 (다른 기기에서 로그인해도 게스트가 고른 모드를 덮어쓰지 않음)
       }
     } catch (e) {}
@@ -11661,29 +11698,36 @@ var PCBANG = (function () {
     const headers = {};
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     if (auth && auth.token && opts.auth !== false) headers['Authorization'] = 'Bearer ' + auth.token;
-    let ctrl = null, timer = null;
-    try {
-      if (typeof AbortController === 'function') {
-        ctrl = new AbortController();
-        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, API_TIMEOUT);
-      }
-    } catch (e) { ctrl = null; }
-    const init = { method: method, headers: headers, cache: 'no-store' };
-    if (ctrl) init.signal = ctrl.signal;
-    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
-    let pr;
-    try { pr = fetch(PCBANG_API + path, init); } catch (e) { pr = Promise.reject(e); }
-    return pr.then(function (res) {
-      if (timer) clearTimeout(timer);
-      return res.text().then(function (txt) {
-        let data = null;
-        try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
-        data = (data && typeof data === 'object') ? data : {};
-        return { status: res.status, ok: !!(res.ok && data.ok), data: data, net: false };
+    function attempt(timeoutMs) {
+      let ctrl = null, timer = null, timedOut = false;
+      try {
+        if (typeof AbortController === 'function') {
+          ctrl = new AbortController();
+          timer = setTimeout(function () { timedOut = true; try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+        }
+      } catch (e) { ctrl = null; }
+      const init = { method: method, headers: headers, cache: 'no-store' };
+      if (ctrl) init.signal = ctrl.signal;
+      if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+      let pr;
+      try { pr = fetch(PCBANG_API + path, init); } catch (e) { pr = Promise.reject(e); }
+      return pr.then(function (res) {
+        if (timer) clearTimeout(timer);
+        return res.text().then(function (txt) {
+          let data = null;
+          try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
+          data = (data && typeof data === 'object') ? data : {};
+          return { status: res.status, ok: !!(res.ok && data.ok), data: data, net: false };
+        });
+      }).catch(function (err) {
+        if (timer) clearTimeout(timer);
+        return { status: 0, ok: false, data: {}, net: true, timeout: timedOut, error: (err && err.message) ? String(err.message) : 'network' };
       });
-    }).catch(function (err) {
-      if (timer) clearTimeout(timer);
-      return { status: 0, ok: false, data: {}, net: true, error: (err && err.message) ? String(err.message) : 'network' };
+    }
+    // v6.0.1: 타임아웃(콜드 스타트)이면 한 번 더 길게 재시도 — 단 가입(/register)은 중복 요청 방지를 위해 재시도하지 않음
+    return attempt(API_TIMEOUT).then(function (r) {
+      if (r.net && r.timeout && path !== '/register') return attempt(API_RETRY_TIMEOUT);
+      return r;
     });
   }
 
