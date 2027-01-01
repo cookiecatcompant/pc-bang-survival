@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<!-- PC방에서 살아남기 v5.3 · 오프라인 단일 번들. 손도면 24석 매장 · 동적 플로팅 조이스틱(로블록스형) · 정통 R6 캐릭터 · 단일 충돌 엔진(COLLIDERS)·2D 깊이 정렬 · 손님 인내심 ↑·진상 ↓ · 빠른 콜라 따르기 · 직접 수리 미니게임 5종 · 홈 메뉴. three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<html lang="ko" data-wide>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05060f" />
+  <title>PC방에서 살아남기</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <canvas id="gl2d" class="hidden" aria-hidden="true"></canvas>
+    <div id="bubbles"></div>
+    <div id="flashes"><div id="flash-red"></div><div id="flash-green"></div><div id="flash-gold"></div></div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="pill day-pill">
+        <span class="pill-k">출근</span>
+        <span id="hud-day" class="pill-v">1일차</span>
+      </div>
+      <div class="shift-box">
+        <div class="shift-row">
+          <span id="hud-clock" class="clock">21:30</span>
+          <span id="hud-phase" class="phase-tag free">자유입장</span>
+          <span id="hud-time" class="time">3:00</span>
+        </div>
+        <div class="shift-bar"><i id="shift-fill"></i></div>
+        <div class="shift-scale" id="shift-scale">⏱ 2분 = 1시간 · PC 이용료 ₩1,500/h</div>
+      </div>
+      <button id="btn-mute" class="icon-btn" aria-label="소리 켜기/끄기">🔊</button>
+      <button id="btn-home" class="icon-btn home-mini" type="button" aria-label="홈 메뉴로">🏠</button>
+    </div>
+    <div class="hud-sub">
+      <div id="hud-hearts" class="hearts"></div>
+      <div class="stat-money">₩ <span id="hud-money">0</span></div>
+      <div id="hud-combo" class="combo">🔥 0콤보</div>
+    </div>
+  </div>
+
+  <!-- v4: 시점 전환 / 조기 정산 (우측 플로팅) -->
+  <div id="side-btns" class="hidden">
+    <button id="btn-view" class="side-btn" type="button" aria-label="전체 보기 전환"><span class="sb-ico">🗺️</span><span class="sb-txt">전체</span></button>
+    <button id="btn-early" class="side-btn" type="button" aria-label="조기 정산"><span class="sb-ico">🏁</span><span class="sb-txt">조기정산</span></button>
+    <button id="btn-shop" class="side-btn shop" type="button" aria-label="직원 고용 상점"><span class="sb-ico">🏪</span><span class="sb-txt">고용상점</span></button>
+  </div>
+
+  <!-- v5: 카운터 POS 주문·민원 바 + 드로어 -->
+  <div id="pos-bar" class="hidden">
+    <button id="pos-bar-btn" type="button" aria-label="카운터 POS 주문·민원 목록 열기">
+      <span class="posb-ico">📋</span>
+      <span class="posb-col">
+        <span id="pos-count" class="posb-count">주문·민원 0건</span>
+        <span id="pos-wallet" class="posb-wallet">💰 ₩0</span>
+      </span>
+      <span id="pos-new" class="posb-new hidden">NEW</span>
+    </button>
+  </div>
+  <div id="pos-drawer" class="hidden">
+    <div id="posd-backdrop" class="posd-backdrop"></div>
+    <div class="posd-panel">
+      <div class="posd-head">
+        <div class="posd-title">🧾 카운터 POS <span id="posd-sub">대기 없음</span></div>
+        <button id="posd-close" class="posd-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div id="posd-list" class="posd-list"></div>
+    </div>
+  </div>
+
+  <!-- v5: 가상 조이스틱 (좌하단) -->
+  <div id="joy" class="hidden" aria-label="이동 조이스틱">
+    <div id="joy-base">
+      <div id="joy-ring"></div>
+      <div id="joy-knob"></div>
+    </div>
+    <div id="joy-lbl">이동</div>
+  </div>
+
+  <!-- v4: 22:00 야간 방송 배너 -->
+  <div id="curfew-banner" class="hidden"></div>
+
+  <!-- bottom controls (v5.2: 가까이서만 뜨는 상황별 큰 상호작용 버튼) -->
+  <div id="controls" class="hidden">
+    <button id="ctx-btn" class="ctx-btn hidden" type="button" aria-label="상황별 상호작용">
+      <span class="ctx-ico" id="ctx-ico">🛠️</span>
+      <span class="ctx-col">
+        <span class="ctx-lbl" id="ctx-lbl">수리</span>
+        <span class="ctx-sub" id="ctx-sub">가까이!</span>
+      </span>
+    </button>
+  </div>
+
+  <div id="toasts"></div>
+
+  <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
+  <div id="title-screen" class="screen home-screen">
+    <div class="title-inner home-inner">
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.3</div>
+      <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
+      <p class="title-sub">🕹️ 동적 조이스틱 · 🍳 직접 조리 · 🛠️ 직접 수리 · 🪪 22:00 신분증 컷</p>
+      <div class="home-chips">
+        <div class="hchip"><small>최고 일차</small><b id="t-best-day">0일차</b></div>
+        <div class="hchip"><small>누적 보유금</small><b id="t-total">₩0</b></div>
+        <div class="hchip"><small>고용 직원</small><b id="t-hired">0명</b></div>
+      </div>
+      <button id="btn-start" class="btn btn-primary btn-big" type="button">▶ 출근하기</button>
+      <div class="home-grid">
+        <button id="btn-home-shop" class="btn btn-ghost home-btn" type="button">🏪 고용 상점</button>
+        <button id="btn-home-guide" class="btn btn-ghost home-btn" type="button">📖 게임 방법</button>
+        <button id="btn-home-mute" class="btn btn-ghost home-btn" type="button">🔊 소리 ON</button>
+        <button id="btn-reset-day" class="btn btn-ghost home-btn hidden" type="button">1일차부터 다시 출근</button>
+      </div>
+      <p class="title-hint">오늘은 <b id="t-day">1일차</b> 출근 · 최고 수령액 <b id="t-best-pay">₩0</b><br />화면 아무 곳이나 누르고 드래그하면 그 자리에 조이스틱이 생겨요! (짧은 탭은 이동 없음)</p>
+    </div>
+  </div>
+
+  <!-- v5.3: 게임 방법 카드 -->
+  <div id="guide-modal" class="modal hidden">
+    <div class="guide-wrap">
+      <div class="guide-head">
+        <div class="guide-title">📖 게임 방법</div>
+        <button id="guide-close" class="shop-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="guide-list">
+        <div class="gstep"><b>🕹️ 동적 조이스틱</b><span>화면 아무 곳이나 누르고 드래그하면 그 자리에 조이스틱이 생겨요. 짧은 탭으로는 이동하지 않아요!</span></div>
+        <div class="gstep"><b>🍳 직접 조리</b><span>카운터 POS에서 주문 확인 → 조리실 가스레인지 앞에서 물 붓기·재료·불 끄기! 음료는 꾹 눌러 빠르게 따르기!</span></div>
+        <div class="gstep"><b>🛠️ 직접 수리</b><span>민원이 오면 해당 좌석으로 가서 🛠️ 수리! 재부팅·장비교체·에어컨·소음주의·영수증 미니게임.</span></div>
+        <div class="gstep"><b>🪪 22:00 신분증 검사</b><span>10시 방송 후 안 나간 손님 전수 검사! 2008.01.01 이전 출생 = 성인, 미성년·위조는 입장/퇴실 컷!</span></div>
+      </div>
+      <button id="guide-ok" class="btn btn-primary guide-ok" type="button">알겠어요!</button>
+    </div>
+  </div>
+
+  <!-- v5.3: 플레이 중 홈 복귀 확인 -->
+  <div id="home-confirm" class="modal hidden">
+    <div class="hc-wrap">
+      <div class="hc-ico">🏠</div>
+      <div class="hc-title">홈 메뉴로 돌아갈까요?</div>
+      <div class="hc-sub">지금 하던 알바는 정산 없이 끝나요.<br />보유금·직원·최고 기록은 그대로 저장돼요!</div>
+      <div class="hc-actions">
+        <button id="hc-cancel" class="btn btn-ghost" type="button">계속 하기</button>
+        <button id="hc-ok" class="btn btn-primary" type="button">🏠 홈으로</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ID check modal (전국 주소 + 좌/우 얼굴 대조 · 야간 22:00 컷 / 좌석 퇴실 컷) -->
+  <div id="id-modal" class="modal hidden">
+    <div class="idm-wrap">
+      <div class="idm-head">
+        <div class="idm-title" id="idm-title">🪪 신분증 검사 — 22:00 야간 컷</div>
+        <div class="idm-clock" id="id-clock">22:00</div>
+      </div>
+      <div class="idm-timer"><i id="id-timer-fill"></i></div>
+      <div class="idm-rule" id="idm-rule">2027년 기준 <b>성인 = 2008.01.01 이전 출생</b> · <b>사진 ↔ 실제 얼굴</b>·이름 불일치면 <b>입장 컷!</b></div>
+      <div class="face-vs">
+        <div class="face-pane id-side">
+          <div class="fp-label">🪪 증명사진</div>
+          <canvas id="id-photo" width="260" height="300"></canvas>
+          <div class="fp-note">사진과 실제 얼굴 비교!</div>
+        </div>
+        <div class="vs-badge">VS</div>
+        <div class="face-pane live-side">
+          <div class="fp-label">👀 실제 손님</div>
+          <canvas id="id-actual" width="260" height="300"></canvas>
+          <div class="fp-claim">“<b id="id-claim-name">김민준</b>이요!”</div>
+        </div>
+      </div>
+      <div class="id-card">
+        <div class="id-card-head">주민등록증 <span>REPUBLIC OF KOREA</span></div>
+        <div class="id-fields">
+          <div class="fld"><small>성명</small><b id="id-name">김민준</b></div>
+          <div class="fld birth"><small>생년월일</small><b id="id-birth">2007.05.18</b></div>
+          <div class="fld num"><small>주민등록번호</small><b id="id-num">070518-3******</b></div>
+          <div class="fld addr"><small>주소</small><b id="id-addr">서울특별시 강남구 테헤란로 123</b></div>
+        </div>
+        <div class="id-seal" id="id-seal">강남구청장</div>
+      </div>
+      <div class="idm-actions">
+        <button id="btn-id-cut" class="btn btn-cut" type="button"><span id="btn-id-cut-lbl">🚫 입장 컷!</span></button>
+        <button id="btn-id-pass" class="btn btn-pass" type="button">✅ 통과</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🍜 Cook mini-game modal (v4: 카테고리별 리얼 조리) -->
+  <div id="cook-modal" class="modal hidden">
+    <div class="cook-wrap">
+      <div class="cook-head">
+        <div class="cook-title"><span id="cook-icon">🍜</span> <span id="cook-name">신라면</span> 조리 <span id="cook-seat">1번</span></div>
+        <div class="cook-stars" id="cook-stars"></div>
+      </div>
+      <div class="cook-steps" id="cook-steps"></div>
+      <div class="cook-stage">
+        <div class="pot" id="pot">
+          <div class="pot-rim"></div>
+          <div class="pot-inside">
+            <div class="pot-water" id="pot-water"></div>
+            <div class="pot-target hidden" id="pot-target" data-label="적정 수위"></div>
+            <div class="pot-stuff" id="pot-stuff">🥢</div>
+            <div class="pot-bubbles"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="pot-flame" id="pot-flame"></div>
+          <div class="pot-steam"><i></i><i></i><i></i></div>
+          <div class="pot-stream" id="pot-stream"></div>
+        </div>
+        <div class="cup hidden" id="cup">
+          <div class="cup-target hidden" id="cup-target"></div>
+          <div class="cup-liquid" id="cup-liquid"></div>
+          <div class="cup-foam" id="cup-foam"></div>
+          <div class="cup-ice" id="cup-ice"></div>
+          <div class="cup-lip"></div>
+          <div class="cup-pct" id="cup-pct">0%</div>
+        </div>
+        <div class="cook-hint" id="cook-hint">면과 스프를 톡톡 넣어!</div>
+      </div>
+      <div class="timing hidden" id="cook-timing">
+        <div class="timing-bar">
+          <div class="timing-zone" id="timing-zone"></div>
+          <div class="timing-fill" id="timing-fill"></div>
+          <div class="timing-needle" id="timing-needle"></div>
+        </div>
+        <div class="timing-labels"><span class="tl-left" id="timing-l">설익음</span><span class="gold-lbl" id="timing-g">꼬들면 존</span><span class="tl-right" id="timing-r">퍼짐</span></div>
+      </div>
+      <div class="cook-actions" id="cook-actions"></div>
+      <div class="cook-result hidden" id="cook-result">
+        <div class="cr-stamp" id="cr-stamp">꼬들면!</div>
+        <div class="cr-sub" id="cr-sub">+₩800 서빙 팁 보너스</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🛠️ v5.2: 직접 수리 미니게임 모달 (재부팅 / 마우스·키보드 교체 / 에어컨 / 소음 주의 / 영수증·휴지·충전) -->
+  <div id="repair-modal" class="modal hidden">
+    <div class="rep-wrap">
+      <div class="rep-head">
+        <div class="rep-title"><span id="rep-icon">🛠️</span> <span id="rep-name">직접 수리</span> <span id="rep-seat" class="rep-seat">1번석</span></div>
+        <button id="rep-close" class="rep-close" type="button" aria-label="수리 닫기">✕</button>
+      </div>
+      <div class="rep-steps" id="rep-steps"></div>
+      <div class="rep-stage" id="rep-stage"></div>
+      <div class="rep-hint" id="rep-hint">…</div>
+      <div class="rep-pause">⏸ 수리하는 동안 시간·인내심은 잠깐 멈춰요!</div>
+      <div class="rep-result hidden" id="rep-result">
+        <div class="rep-stamp" id="rep-stamp">수리 완료!</div>
+        <div class="rep-rsub" id="rep-rsub"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settlement modal -->
+  <div id="settle-modal" class="modal hidden">
+    <div class="settle-wrap">
+      <div class="receipt" id="receipt">
+        <div class="receipt-head">〈오늘 알바 정산표〉</div>
+        <div class="receipt-day" id="receipt-day">DAY 1 · 교대 180초 = 게임 1시간 30분</div>
+        <div id="receipt-lines"></div>
+        <div class="receipt-total"><span class="lbl">오늘 총 수령액</span><span class="val" id="receipt-total">₩0</span></div>
+        <div class="receipt-sub" id="receipt-hourly">환산 시급 ₩0 / h</div>
+        <div class="receipt-stars" id="receipt-stars"></div>
+        <div class="receipt-comment" id="receipt-comment"></div>
+      </div>
+      <div class="settle-actions">
+        <button id="btn-retry" class="btn btn-ghost" type="button">🔄 다시 도전</button>
+        <button id="btn-nextday" class="btn btn-primary" type="button">다음 날 출근! →</button>
+      </div>
+      <div class="settle-mini"><button id="btn-to-title" class="btn btn-ghost btn-sm" type="button">타이틀로</button></div>
+    </div>
+  </div>
+
+  <!-- v5: 직원 고용 상점 -->
+  <div id="shop-modal" class="modal hidden">
+    <div class="shop-wrap">
+      <div class="shop-head">
+        <div class="shop-title">🏪 직원 고용 상점</div>
+        <button id="shop-close" class="shop-close" type="button" aria-label="상점 닫기">✕</button>
+      </div>
+      <div class="shop-wallet"><span>💰 보유 자금</span><b id="shop-wallet-val">₩0</b></div>
+      <div class="shop-note">⏸ 상점을 여는 동안 알바는 잠시 멈춰요 · 고용한 직원은 <b>영구 출근</b>!</div>
+      <div id="shop-list" class="shop-list"></div>
+      <div class="shop-foot">정산할 때 오늘 번 돈이 보유 자금(지갑)에 차곡차곡 쌓여요!</div>
+    </div>
+  </div>
+
+  <script src="three.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

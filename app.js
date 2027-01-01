@@ -1,0 +1,8297 @@
+/* =========================================================
+   PC방에서 살아남기 — v5.3 (오프라인 단일 번들 · 손도면 24석 매장)
+   v5.3: ⏳ 손님 인내심 ↑(주문 +70%·민원 +75%·신분증 +60%) · 화나는(샷건) 손님 간격 2배↓·동시 1~2명
+         · 단일 충돌 엔진 COLLIDERS(원-대-사각형 push-out + 서브스텝) · 2D 깊이 정렬(책상 가림) · 정통 R6 캐릭터
+         · 로블록스형 동적 플로팅 조이스틱 · 콜라 따르기 2.17배 빠르게(적정선 여유 +5%p)
+         · 홈 메뉴(출근하기·고용 상점·게임 방법·소리 ON/OFF·기록 칩) · 플레이 중 🏠 홈 복귀
+   v5.2: 🛠️ 직접 수리 미니게임 5종(재부팅·마우스/키보드 교체·에어컨·소음 주의·영수증/휴지/충전)
+         · 민원접수·주문 모니터를 조리실 안쪽(서쪽 −X, 법선 −0.85/0/+0.52)으로 회전(3D·2D 동일, 글씨 미반전)
+         · 조이스틱 전면 수리(window 포인터 추적·멀티터치·pointercancel/blur 복귀·벽/책상 슬라이딩·항상 ON)
+         · 바닥/좌석 클릭 이동·탭 리플 완전 제거 → 가까이서 뜨는 우하단 상황 버튼(조리·서빙·수리·청소·검사·POS)
+   v5.1: 조리실 입장 가능 구역 오픈(조리대 4화구 ↔ 열린 통로 ↔ 모니터 카운터) · A↔B·B↔C·C↔D 세로 통로 열림
+         · 둥근 모서리 캐릭터(3D 공용 라운드 박스 + 2D 베벨/라운드 면) · 조이스틱 ON/OFF 토글(pcbang_joy_enabled)
+   v5: 3D R6 캐릭터(WebGL + 2D 다면체 투영) · 가상 조이스틱 · 카운터 POS 주문·민원 대기열
+       · 비싼 직원 고용 상점(서빙·청소/조리/야간매니저) · 24석 손도면 매장
+   Three.js r149 (로젤 three.min.js) + DOM 오버레이 UI
+   v2: 이마을 R6 캐릭터 · 라면 조리 미니게임 · 전국 주소 신분증 · 얼굴 대조
+       프로시져럴 노이지/노멀맵 · 소프트 섯도 · 조리/식사 파티크
+   ========================================================= */
+(function () {
+'use strict';
+
+/* =========================================================
+   방어 0) THREE(three.min.js)가 아예 로드되지 못한 환경(NO_THREE)에서도
+   게임 로직·씬 구성 코드가 그대로 돌도록 최소 호환 스텁(ThreeLite)을 제공.
+   실제 화면은 Canvas2D 쿼터뷰 폴백 렌더러(#gl2d)가 그립니다.
+   ========================================================= */
+function makeThreeLite() {
+  function V3(x, y, z) { this.x = x || 0; this.y = y || 0; this.z = z || 0; }
+  V3.prototype.set = function (x, y, z) { this.x = x; this.y = y; this.z = z; return this; };
+  V3.prototype.setScalar = function (s) { this.x = s; this.y = s; this.z = s; return this; };
+  V3.prototype.copy = function (v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; };
+  V3.prototype.length = function () { return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z); };
+  V3.prototype.normalize = function () { var l = this.length() || 1; this.x /= l; this.y /= l; this.z /= l; return this; };
+  V3.prototype.project = function () { return this; };
+  function V2(x, y) { this.x = x || 0; this.y = y || 0; }
+  V2.prototype.set = function (x, y) { this.x = x; this.y = y; return this; };
+  function Color(c) { this._hex = 0xffffff; if (c !== undefined) this.setHex(c); }
+  Color.prototype.setHex = function (h) {
+    if (typeof h === 'string') {
+      var s = h.replace('#', '');
+      if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+      var n = parseInt(s, 16);
+      this._hex = isFinite(n) ? (n & 0xffffff) : 0xffffff;
+      return this;
+    }
+    this._hex = (h | 0) & 0xffffff; return this;
+  };
+  Color.prototype.set = function (h) { return this.setHex(h); };
+  Color.prototype.getHex = function () { return this._hex; };
+  Color.prototype.setHSL = function (h) {
+    h = ((h % 1) + 1) % 1;
+    var r = 0, g = 0, b = 0;
+    for (var i = 0; i < 3; i++) {
+      var k = (h * 6 + (2 - i) * 2) % 6;
+      var v = Math.round(255 * (0.55 - 0.3 * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+      if (i === 0) r = v; else if (i === 1) g = v; else b = v;
+    }
+    this._hex = (r << 16) | (g << 8) | b; return this;
+  };
+  Color.prototype.getStyle = function () { return 'rgb(' + ((this._hex >> 16) & 255) + ',' + ((this._hex >> 8) & 255) + ',' + (this._hex & 255) + ')'; };
+  Color.prototype.copy = function (c) { this._hex = c && c._hex !== undefined ? c._hex : 0xffffff; return this; };
+
+  function Obj3D() {
+    this.position = new V3(); this.rotation = new V3(); this.scale = new V3(1, 1, 1);
+    this.children = []; this.parent = null; this.visible = true; this.userData = {};
+  }
+  Obj3D.prototype.add = function (c) { if (c) { c.parent = this; this.children.push(c); } return this; };
+  Obj3D.prototype.remove = function (c) { var i = this.children.indexOf(c); if (i >= 0) { this.children.splice(i, 1); c.parent = null; } return this; };
+  Obj3D.prototype.traverse = function (fn) { fn(this); for (var i = 0; i < this.children.length; i++) this.children[i].traverse(fn); };
+  Obj3D.prototype.rotateX = function (a) { this.rotation.x += a; return this; };
+  Obj3D.prototype.lookAt = function () {};
+  Obj3D.prototype.updateProjectionMatrix = function () {};
+  Obj3D.prototype.getWorldPosition = function (t) {
+    var x = 0, y = 0, z = 0, o = this, g = 0;
+    while (o && g++ < 16) { if (o.position) { x += o.position.x || 0; y += o.position.y || 0; z += o.position.z || 0; } o = o.parent; }
+    if (t && t.set) t.set(x, y, z);
+    return t || new V3(x, y, z);
+  };
+  function Group() { Obj3D.call(this); }
+  Group.prototype = Object.create(Obj3D.prototype);
+  function Scene() { Obj3D.call(this); this.background = null; this.fog = null; }
+  Scene.prototype = Object.create(Obj3D.prototype);
+  function Mesh(geo, mat) { Obj3D.call(this); this.isMesh = true; this.geometry = geo; this.material = mat; this.castShadow = false; this.receiveShadow = false; this.renderOrder = 0; }
+  Mesh.prototype = Object.create(Obj3D.prototype);
+  function Points(geo, mat) { Obj3D.call(this); this.isPoints = true; this.geometry = geo; this.material = mat; this.frustumCulled = true; this.renderOrder = 0; }
+  Points.prototype = Object.create(Obj3D.prototype);
+  function PerspectiveCamera(fov, aspect, near, far) {
+    Obj3D.call(this); this.fov = fov || 50; this.aspect = aspect || 1; this.near = near || 0.1; this.far = far || 1000;
+  }
+  PerspectiveCamera.prototype = Object.create(Obj3D.prototype);
+  function Light() { Obj3D.call(this); }
+  Light.prototype = Object.create(Obj3D.prototype);
+  function DirectionalLight(c, i) {
+    Light.call(this); this.color = new Color(c); this.intensity = i; this.castShadow = false;
+    this.shadow = {
+      mapSize: { width: 512, height: 512 },
+      camera: { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 500, updateProjectionMatrix: function () {} },
+      bias: 0, normalBias: 0, map: null
+    };
+  }
+  DirectionalLight.prototype = Object.create(Light.prototype);
+  function PointLight(c, i) { Light.call(this); this.color = new Color(c); this.intensity = i; }
+  PointLight.prototype = Object.create(Light.prototype);
+  function HemisphereLight(c, g, i) { Light.call(this); this.intensity = i; }
+  HemisphereLight.prototype = Object.create(Light.prototype);
+  function Fog(c, n, f) { this.color = new Color(c); this.near = n; this.far = f; }
+
+  function Attr(arr, item) {
+    this.array = arr || new Float32Array(0); this.itemSize = item || 3;
+    this.count = Math.floor(this.array.length / this.itemSize); this.needsUpdate = false;
+  }
+  Attr.prototype.getX = function (i) { return this.array[i * this.itemSize]; };
+  Attr.prototype.getY = function (i) { return this.array[i * this.itemSize + 1]; };
+  Attr.prototype.getZ = function (i) { return this.array[i * this.itemSize + 2]; };
+  Attr.prototype.setXYZ = function (i, x, y, z) { this.array[i * this.itemSize] = x; this.array[i * this.itemSize + 1] = y; this.array[i * this.itemSize + 2] = z; return this; };
+  function Geo(params) { this.attributes = {}; this.parameters = params || {}; }
+  Geo.prototype.setAttribute = function (n, a) { this.attributes[n] = a; return this; };
+  Geo.prototype.computeVertexNormals = function () {};
+  Geo.prototype.computeBoundingBox = function () {};
+  Geo.prototype.dispose = function () {};
+  function BoxGeometry(w, h, d) {
+    var g = new Geo({ width: w, height: h, depth: d });
+    g.attributes.position = new Attr(new Float32Array(0), 3);
+    return g;
+  }
+  BoxGeometry.prototype = Object.create(Geo.prototype);
+  function anyGeo(name) {
+    return function () { return new Geo({ type: name }); };
+  }
+  function Tex(img) {
+    this.image = img || null; this.needsUpdate = false; this.encoding = 3001; this.anisotropy = 1;
+    this.wrapS = 1000; this.wrapT = 1000;
+    this.repeat = { x: 1, y: 1, set: function (a, b) { this.x = a; this.y = b; } };
+  }
+  function CanvasTexture(c) { Tex.call(this, c); }
+  CanvasTexture.prototype = Object.create(Tex.prototype);
+  function Raycaster() { this.ray = { intersectPlane: function () { return null; } }; }
+  Raycaster.prototype.setFromCamera = function () {};
+  Raycaster.prototype.intersectObjects = function () { return []; };
+  function Plane(normal, constant) { this.normal = normal; this.constant = constant; }
+
+  function Material(p) {
+    p = p || {};
+    this.color = new Color(p.color === undefined ? 0xffffff : p.color);
+    this.emissive = new Color(p.emissive === undefined ? 0x000000 : p.emissive);
+    this.emissiveIntensity = p.emissiveIntensity === undefined ? 1 : p.emissiveIntensity;
+    this.map = p.map || null;
+    this.transparent = !!p.transparent;
+    this.opacity = p.opacity === undefined ? 1 : p.opacity;
+    this.visible = p.visible === undefined ? true : p.visible;
+    this.side = p.side; this.blending = p.blending;
+    this.depthWrite = p.depthWrite === undefined ? true : p.depthWrite;
+    this.depthTest = p.depthTest === undefined ? true : p.depthTest;
+    this.normalMap = p.normalMap || null; this.roughnessMap = p.roughnessMap || null;
+    this.normalScale = p.normalScale || new V2(1, 1);
+    this.uniforms = p.uniforms || {};
+    this.vertexShader = p.vertexShader || ''; this.fragmentShader = p.fragmentShader || '';
+  }
+  Material.prototype.dispose = function () {};
+  function mkMat() { function M(p) { Material.call(this, p); } M.prototype = Object.create(Material.prototype); return M; }
+  var MeshBasicMaterial = mkMat(), MeshLambertMaterial = mkMat(), MeshStandardMaterial = mkMat(), ShaderMaterial = mkMat(), PointsMaterial = mkMat();
+
+  return {
+    Vector3: V3, Vector2: V2, Color: Color, Scene: Scene, Group: Group, Mesh: Mesh, Points: Points,
+    PerspectiveCamera: PerspectiveCamera, DirectionalLight: DirectionalLight, PointLight: PointLight, HemisphereLight: HemisphereLight,
+    Fog: Fog, BufferAttribute: Attr, BufferGeometry: anyGeo('BufferGeometry'), BoxGeometry: BoxGeometry,
+    CylinderGeometry: anyGeo('CylinderGeometry'), PlaneGeometry: anyGeo('PlaneGeometry'), SphereGeometry: anyGeo('SphereGeometry'),
+    TorusGeometry: anyGeo('TorusGeometry'), CircleGeometry: anyGeo('CircleGeometry'), IcosahedronGeometry: anyGeo('IcosahedronGeometry'),
+    MeshBasicMaterial: MeshBasicMaterial, MeshLambertMaterial: MeshLambertMaterial, MeshStandardMaterial: MeshStandardMaterial,
+    ShaderMaterial: ShaderMaterial, PointsMaterial: PointsMaterial, CanvasTexture: CanvasTexture,
+    Raycaster: Raycaster, Plane: Plane,
+    sRGBEncoding: 3001, RepeatWrapping: 1000, AdditiveBlending: 2, NormalBlending: 1, PCFSoftShadowMap: 2, PCFShadowMap: 1,
+    REVISION: '149-lite'
+  };
+}
+const _THREE_ORIG = window.THREE;
+const THREE_IS_SHIM = !_THREE_ORIG;
+const T = _THREE_ORIG || makeThreeLite();
+try { if (!window.THREE) window.THREE = T; } catch (e) {}
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const rndInt = (a, b) => Math.floor(rnd(a, b + 0.999));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const fmtWon = (n) => '₩' + Math.round(n).toLocaleString('en-US');
+const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+const DEG = Math.PI / 180;
+
+/* ---------------------------------------------------------
+   저장 (localStorage — 키 분리, 로드 시 덮어쓰지 않음)
+   --------------------------------------------------------- */
+const store = {
+  getNum(k, d) {
+    try {
+      const v = localStorage.getItem(k);
+      if (v === null || v === '') return d;
+      const n = Number(v);
+      return isFinite(n) ? n : d;
+    } catch (e) { return d; }
+  },
+  getStr(k, d) {
+    try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; }
+  },
+  set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* 저장 불가 환경 무시 */ } }
+};
+const K = {
+  BEST_PAY: 'pcbang_best_pay',
+  BEST_DAY: 'pcbang_best_day',
+  TOTAL_PAY: 'pcbang_total_pay',
+  MUTE: 'pcbang_mute',
+  DAY: 'pcbang_day',
+  WALLET: 'pcbang_wallet',        // v5: 누적 보유 자금(지갑)
+  STAFF: 'pcbang_staff',          // v5: 고용한 직원 목록(쉼표 구분, 영구)
+  BANNER: 'pcbang_banner',        // v5: 홍보 배너 업그레이드(0/1)
+  JOY: 'pcbang_joy_enabled'       // v5.1: 조이스틱 ON/OFF 선택 (기본 ON = '1')
+};
+
+/* ---------------------------------------------------------
+   사운드 — Web Audio 합성 (존재 여부 체크 + 첫 탭 언락)
+   --------------------------------------------------------- */
+const Sound = (function () {
+  let ctx = null, master = null, noiseBuf = null, broken = false;
+  let muted = false;
+  try { muted = store.getStr(K.MUTE, '0') === '1'; } catch (e) { muted = false; }
+  const MASTER_VOL = 0.42;
+
+  function ensure() {
+    if (broken) return null;
+    if (ctx) return ctx;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { broken = true; return null; }
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : MASTER_VOL;
+      master.connect(ctx.destination);
+      const sr = ctx.sampleRate || 44100;
+      const len = Math.max(1, Math.floor(sr * 0.5));
+      noiseBuf = ctx.createBuffer(1, len, sr);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { ctx = null; master = null; noiseBuf = null; broken = true; }
+    return ctx;
+  }
+  function unlock() {
+    try {
+      const c = ensure();
+      if (c && c.state === 'suspended' && typeof c.resume === 'function') {
+        const pr = c.resume();
+        if (pr && typeof pr.catch === 'function') pr.catch(function () {});
+      }
+    } catch (e) {}
+  }
+  function setMuted(m) {
+    muted = !!m;
+    try { if (master) master.gain.value = muted ? 0 : MASTER_VOL; } catch (e) {}
+    try { store.set(K.MUTE, muted ? '1' : '0'); } catch (e) {}
+    return muted;
+  }
+  function isMuted() { return muted; }
+
+  function tone(freq, dur, opts) {
+    try {
+      const c = ensure(); if (!c || muted) return;
+      opts = opts || {};
+      const t0 = (c.currentTime || 0) + (opts.delay || 0);
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = opts.type || 'sine';
+      o.frequency.setValueAtTime(Math.max(20, freq), t0);
+      if (opts.to) o.frequency.exponentialRampToValueAtTime(Math.max(20, opts.to), t0 + dur);
+      const vol = opts.vol || 0.22;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.max(0.05, dur));
+      o.connect(g); g.connect(master);
+      o.start(t0); o.stop(t0 + dur + 0.04);
+    } catch (e) {}
+  }
+  function noise(dur, opts) {
+    try {
+      const c = ensure(); if (!c || muted || !noiseBuf) return;
+      opts = opts || {};
+      const t0 = (c.currentTime || 0) + (opts.delay || 0);
+      const src = c.createBufferSource(); src.buffer = noiseBuf;
+      const f = c.createBiquadFilter(); f.type = opts.ftype || 'lowpass';
+      f.frequency.setValueAtTime(opts.freq || 900, t0);
+      if (opts.toFreq) f.frequency.exponentialRampToValueAtTime(opts.toFreq, t0 + dur);
+      const g = c.createGain();
+      g.gain.setValueAtTime(opts.vol || 0.3, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(t0); src.stop(t0 + dur + 0.02);
+    } catch (e) {}
+  }
+
+  const api = {
+    unlock: unlock, setMuted: setMuted, isMuted: isMuted,
+    tap: function () { tone(620, 0.06, { type: 'triangle', vol: 0.12, to: 780 }); },
+    ui: function () { tone(440, 0.05, { type: 'square', vol: 0.06, to: 560 }); },
+    step: function () { tone(140, 0.05, { type: 'sine', vol: 0.045, to: 90 }); },
+    bell: function () {
+      tone(988, 0.16, { type: 'sine', vol: 0.24 }); tone(1319, 0.26, { type: 'sine', vol: 0.24, delay: 0.11 });
+    },
+    doorBell: function () {
+      tone(784, 0.16, { type: 'sine', vol: 0.2 }); tone(1047, 0.3, { type: 'sine', vol: 0.2, delay: 0.12 });
+    },
+    cookBlip: function () { tone(rnd(240, 360), 0.07, { type: 'sine', vol: 0.07, to: rnd(420, 600) }); },
+    ready: function () { tone(1175, 0.1, { type: 'triangle', vol: 0.2 }); tone(1568, 0.18, { type: 'triangle', vol: 0.2, delay: 0.08 }); },
+    slam: function () {
+      noise(0.28, { vol: 0.55, freq: 500, toFreq: 120, ftype: 'lowpass' });
+      tone(110, 0.3, { type: 'sine', vol: 0.5, to: 42 });
+    },
+    stamp: function () {
+      noise(0.09, { vol: 0.42, freq: 1700, ftype: 'bandpass' });
+      tone(160, 0.14, { type: 'sine', vol: 0.32, to: 70 });
+    },
+    clean: function () { [880, 1175, 1568, 2093].forEach(function (f, i) { tone(f, 0.09, { type: 'triangle', vol: 0.14, delay: i * 0.045 }); }); },
+    calmTick: function () { tone(520, 0.07, { type: 'triangle', vol: 0.16, to: 700 }); },
+    calmDone: function () { [660, 880, 1320].forEach(function (f, i) { tone(f, 0.16, { type: 'sine', vol: 0.2, delay: i * 0.07 }); }); },
+    coin: function () { tone(1319, 0.08, { type: 'square', vol: 0.1 }); tone(1760, 0.16, { type: 'square', vol: 0.1, delay: 0.07 }); },
+    fail: function () { tone(300, 0.22, { type: 'sawtooth', vol: 0.16, to: 120 }); tone(190, 0.3, { type: 'sawtooth', vol: 0.14, to: 70, delay: 0.16 }); },
+    fanfare: function () { [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, 0.22, { type: 'triangle', vol: 0.2, delay: i * 0.09 }); }); },
+    horn: function () { tone(220, 0.35, { type: 'sawtooth', vol: 0.22 }); tone(277, 0.35, { type: 'sawtooth', vol: 0.18 }); },
+    // ---- v2 조리 미니게임 효과음 ----
+    plop: function () { tone(175, 0.12, { type: 'sine', vol: 0.26, to: 80 }); noise(0.1, { vol: 0.18, freq: 800, ftype: 'lowpass' }); },
+    sizzle: function () { noise(0.22, { vol: 0.12, freq: 2800, ftype: 'highpass' }); },
+    pour: function () { noise(0.22, { vol: 0.16, freq: 700, toFreq: 1500, ftype: 'bandpass' }); },
+    bubble: function () { tone(rnd(300, 480), 0.06, { type: 'sine', vol: 0.07, to: rnd(520, 760) }); },
+    fireOff: function () { noise(0.3, { vol: 0.3, freq: 1200, toFreq: 300, ftype: 'lowpass' }); tone(220, 0.18, { type: 'triangle', vol: 0.14, to: 120 }); },
+    drain: function () { noise(0.36, { vol: 0.22, freq: 500, toFreq: 1400, ftype: 'bandpass' }); },
+    ding: function () { tone(1568, 0.22, { type: 'triangle', vol: 0.22 }); tone(2093, 0.34, { type: 'triangle', vol: 0.2, delay: 0.08 }); },
+    perfect: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0.16, { type: 'triangle', vol: 0.2, delay: i * 0.06 }); }); },
+    buzz: function () { tone(150, 0.16, { type: 'square', vol: 0.12 }); tone(120, 0.2, { type: 'square', vol: 0.1, delay: 0.1 }); },
+    // ---- v4 조리/야간 효과음 ----
+    canCrack: function () { noise(0.06, { vol: 0.4, freq: 2600, ftype: 'highpass' }); tone(940, 0.05, { type: 'square', vol: 0.14, to: 1500 }); tone(1850, 0.13, { type: 'triangle', vol: 0.12, delay: 0.045 }); },
+    ice: function () { tone(2100, 0.05, { type: 'triangle', vol: 0.15 }); tone(2900, 0.05, { type: 'triangle', vol: 0.1, delay: 0.05 }); noise(0.07, { vol: 0.13, freq: 3400, ftype: 'highpass' }); },
+    stir: function () { noise(0.15, { vol: 0.16, freq: 1900, ftype: 'bandpass' }); tone(rnd(140, 200), 0.06, { type: 'sine', vol: 0.08, to: 90 }); },
+    curfew: function () { [392, 523, 659, 523, 659, 784].forEach(function (f, i) { tone(f, 0.26, { type: 'sine', vol: 0.2, delay: i * 0.17 }); tone(f * 2, 0.2, { type: 'triangle', vol: 0.08, delay: i * 0.17 }); }); noise(0.7, { vol: 0.05, freq: 700, ftype: 'bandpass' }); },
+    alarm: function () { [880, 660, 880, 660].forEach(function (f, i) { tone(f, 0.12, { type: 'sawtooth', vol: 0.12, delay: i * 0.13 }); }); },
+    // ---- v5: 카운터 POS 주문 '띵동!' · 민원 알림 · 고용/해결 ---- 
+    posDing: function () { tone(1175, 0.13, { type: 'sine', vol: 0.26 }); tone(1568, 0.24, { type: 'sine', vol: 0.24, delay: 0.12 }); tone(2349, 0.12, { type: 'triangle', vol: 0.09, delay: 0.12 }); },
+    complaint: function () { tone(1046, 0.07, { type: 'square', vol: 0.12 }); tone(784, 0.09, { type: 'square', vol: 0.12, delay: 0.08 }); tone(1046, 0.14, { type: 'square', vol: 0.13, delay: 0.18 }); },
+    resolve: function () { [784, 1047, 1319, 1568].forEach(function (f, i) { tone(f, 0.12, { type: 'triangle', vol: 0.18, delay: i * 0.055 }); }); },
+    hire: function () { [659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0.18, { type: 'triangle', vol: 0.2, delay: i * 0.08 }); }); }
+  };
+  // 어떤 오디오 예외도 게임 흐름을 막지 못하게 모든 메서드를 안전 래핑
+  Object.keys(api).forEach(function (k) {
+    if (typeof api[k] !== 'function') return;
+    const fn = api[k];
+    api[k] = function () { try { return fn.apply(api, arguments); } catch (e) { return undefined; } };
+  });
+  return api;
+})();
+
+/* ---------------------------------------------------------
+   v5: 직원 고용 상점 (비싸게!) · 보유 자금 지갑 · 카운터 POS 민원
+   --------------------------------------------------------- */
+const SHOP = [
+  { id: 'cleaner', role: 'cleaner', tag: '청소알바', name: '서빙·청소 알바', icon: '🧹', price: 120000,
+    desc: '빈자리 컵·쓰레기 자동 청소 + 완성된 음식 자동 배달 + 민원 일부 보조!',
+    shirt: '#1f8f5f', pants: '#20304a', apron: 0x17a86b, tagColor: '#3dffa2' },
+  { id: 'cook', role: 'cook', tag: '조리알바', name: '주방 조리 알바', icon: '🧑‍🍳', price: 180000,
+    desc: '카운터 주문표의 라면·음료를 일정 간격으로 자동 조리해 트레이에 올려요!',
+    shirt: '#b3541e', pants: '#2a2a3a', apron: 0xe07b28, tagColor: '#ffb347' },
+  { id: 'manager', role: 'manager', tag: '야간매니저', name: '야간 매니저', icon: '🪪', price: 300000,
+    desc: '22:00 이후 야간 신분증 검사 자동 처리(정확도 높음!) + 민원 일부 보조!',
+    shirt: '#3a2f6e', pants: '#1c1f2e', apron: 0x7a4bd6, tagColor: '#c9b3ff' },
+  { id: 'banner', role: 'upgrade', tag: '홍보배너', name: '홍보 배너 · PC 이용료 ↑', icon: '📣', price: 90000,
+    desc: '매장 홍보 배너 설치 — PC 이용료 수익 +33% (₩1,500 → ₩2,000/h). 한 번 구매로 영구 적용!',
+    shirt: '#2e4a8f', pants: '#1c1f2e', apron: 0x2e4a8f, tagColor: '#35e7ff' }
+];
+const SHOP_BY_ID = {};
+SHOP.forEach(function (d) { SHOP_BY_ID[d.id] = d; });
+
+// v5: 손님 민원 5종 (한국 PC방 감성) — 카운터 POS로 접수 → 달려가서 해결!
+const COMPLAINTS = [
+  { id: 'noise', icon: '🔊', label: '옆자리 시끄러워요!', solve: '가서 조용히 해달라고 주의 주기', tip: 900 },
+  { id: 'lag', icon: '🖥️', label: '컴퓨터 렉 걸려요! 재부팅 좀!', solve: 'PC 재부팅 조치', tip: 1000 },
+  { id: 'gear', icon: '🖱️', label: '마우스·키보드 이상해요!', solve: '장비 교체', tip: 1100 },
+  { id: 'air', icon: '❄️', label: '에어컨 좀 맞춰 주세요!', solve: '에어컨 온도 조절', tip: 700 },
+  { id: 'etc', icon: '🧻', label: function () { return pick(['화장실 휴지 없어요!', '영수증이 안 나와요!', '요금 충전이 안 됐어요!']); }, solve: '비품·충전 오류 조치', tip: 600 }
+];
+
+// v5: 누적 보유 자금(지갑) — 정산 시 적립, 상점에서 차감, localStorage 영구 저장
+const Wallet = {
+  get: function () { return Math.max(0, Math.round(store.getNum(K.WALLET, 0))); },
+  set: function (v) { v = Math.max(0, Math.round(v)); store.set(K.WALLET, v); return v; },
+  add: function (v) { return this.set(this.get() + v); },
+  spend: function (v) { const cur = this.get(); if (cur < v) return false; this.set(cur - v); return true; }
+};
+function loadHired() {
+  const out = {};
+  const raw = store.getStr(K.STAFF, '');
+  if (raw) raw.split(',').forEach(function (x) { if (x.trim()) out[x.trim()] = true; });
+  if (store.getStr(K.BANNER, '0') === '1') out.banner = true;
+  return out;
+}
+function saveHired(h) {
+  const ids = SHOP.filter(function (d) { return d.role !== 'upgrade' && h[d.id]; }).map(function (d) { return d.id; });
+  store.set(K.STAFF, ids.join(','));
+  store.set(K.BANNER, h.banner ? '1' : '0');
+}
+
+/* ---------------------------------------------------------
+   게임 데이터 (메뉴, 손님 외형/신분증) — v2 '이마을' R6 감성
+   --------------------------------------------------------- */
+// v4 메뉴 12종: 국물라면 / 볶음라면 / 사이드·덮밥 / 음료
+// cat: soup(국물라면) · stir(볶음라면) · side(사이드/덮밥) · drink(음료)
+const MENU = [
+  // ---- 국물 라면 ----
+  { id: 'shin', cat: 'soup', name: '신라면', icon: '🍜', price: 3500, tip: 1300, color: 0xffc94a, accent: '#ffd23f', topping: '파/계란', topIcon: '🥚' },
+  { id: 'kimchi', cat: 'soup', name: '김치라면', icon: '🥬', price: 3500, tip: 1300, color: 0xe8553a, accent: '#ff7b5c', topping: '김치', topIcon: '🥬' },
+  { id: 'cheese', cat: 'soup', name: '치즈라면', icon: '🧀', price: 4000, tip: 1500, color: 0xffd84a, accent: '#ffe66b', topping: '치즈', topIcon: '🧀' },
+  // ---- 볶음 라면 ----
+  { id: 'jjap', cat: 'stir', name: '짜파게티', icon: '🍝', price: 4000, tip: 1500, color: 0x4a3018, accent: '#b48a52', topping: '액상스프', topIcon: '🥫' },
+  { id: 'buldak', cat: 'stir', name: '불닭볶음면', icon: '🌶️', price: 4000, tip: 1500, color: 0xb3261a, accent: '#ff5a3c', topping: '액상스프', topIcon: '🥫' },
+  // ---- 사이드 / 덮밥 ----
+  { id: 'chicken', cat: 'side', mini: 'chicken', name: '치킨마요', icon: '🍗', price: 5000, tip: 1800, color: 0xffb347, accent: '#ffb347', topping: '마요+데리야끼', topIcon: '🥫' },
+  { id: 'sotteok', cat: 'side', mini: 'sotteok', name: '소떡소떡', icon: '🌭', price: 3000, tip: 1100, color: 0xd94a2a, accent: '#ff7a3c', topping: '양념 소스', topIcon: '🌶️' },
+  // ---- 음료 ----
+  { id: 'cola', cat: 'drink', name: '콜라', icon: '🥤', price: 2000, tip: 700, color: 0xd93a3a, accent: '#ff5a5a', liquid: '#4a1a0a' },
+  { id: 'cider', cat: 'drink', name: '사이다', icon: '🍋', price: 2000, tip: 700, color: 0x9be86b, accent: '#9be86b', liquid: '#cfd98a' },
+  { id: 'icetea', cat: 'drink', name: '아이스티', icon: '🧋', price: 2500, tip: 900, color: 0xc9803a, accent: '#e0a05a', liquid: '#a8501a' },
+  { id: 'ame', cat: 'drink', name: '아이스 아메리카노', icon: '☕', price: 3000, tip: 1100, color: 0x5a3018, accent: '#a9784e', liquid: '#2e1608' },
+  { id: 'hotsix', cat: 'drink', can: true, name: '핫식스', icon: '⚡', price: 2500, tip: 900, color: 0x2a9a3a, accent: '#5ce86b', liquid: '#c9e05a' }
+];
+const MENU_BY_ID = {};
+MENU.forEach(function (m) { MENU_BY_ID[m.id] = m; });
+const TIME_SCALE = { secPerGameMin: 2, secPerGameHour: 120, startMin: 21 * 60 + 30, nightMin: 22 * 60, pcRatePerHour: 1500 };
+
+// '이마을' 시그니처 룩: 로블록스 R6 6블록 · 노란-탠 피부 · 민머리 · 검은 상의(#1C1F26) · 파란 바지(#2563C9)
+const MAEUL = {
+  skin: '#F2C98A', hairHex: '#16161c', hairName: '민머리', hairStyle: 'bald',
+  capHex: null, capName: null, glasses: 'none', beard: 'none', mole: 'none',
+  eyes: 'round', brow: 'flat', mouth: 'smile', shirtHex: '#1C1F26', pantsHex: '#2563C9'
+};
+const SKINS = ['#F2C98A', '#E9BE79', '#F7D9A6', '#D8A468', '#C08A55', '#FFD7B0'];
+const SKIN_MAEUL = ['#F2C98A', '#E9BE79', '#F7D9A6', '#F2C98A', '#E9BE79']; // 기본 손님 다수가 이마을 노란-탠
+const HAIR_COLORS = [['검정', '#16161c'], ['갈색', '#5a3518'], ['밤색', '#7b4a20'], ['금발', '#e0b040'], ['빨강', '#c94040'], ['회색', '#8d8f9c']];
+const HAIR_STYLES = ['short', 'bowl', 'wave', 'bob'];
+const HAIR_NAMES = { bald: '민머리', short: '스포츠', bowl: '바가지', wave: '웨이브', bob: '단발' };
+const CAPS = [['빨강', '#ff3b5c'], ['파랑', '#2f7bff'], ['초록', '#19c37d'], ['노랑', '#ffd23f'], ['보라', '#b45cff'], ['검정', '#22232b']];
+const EYE_TYPES = ['round', 'sharp', 'droopy'];
+const BROW_TYPES = ['flat', 'sly', 'raised', 'sad'];
+const MOUTH_TYPES = ['smile', 'smile', 'smirk', 'flat'];
+const SHIRTS = ['#2E4A8F', '#8E2F3A', '#2F7A4E', '#E8E2D0', '#5B3E96', '#D9772B', '#3FA3C9', '#C94A7A'];
+const PANTS = ['#2563C9', '#2B2F3A', '#4A4A52', '#5A3A22', '#3A4A7A', '#1C1F26'];
+const SURNAMES = ['김', '이', '박', '최', '정', '강', '조', '윤', '장', '임', '한', '오', '서', '신', '권', '황', '안', '송', '류', '홍'];
+const GIVEN = ['민준', '서준', '도윤', '예준', '시우', '하준', '주원', '지호', '지후', '준우', '준서', '건우', '현우', '우진', '선우', '서연', '서윤', '지우', '서현', '하윤', '지유', '윤서', '채원', '지민', '수아', '지아', '하은', '가은', '유나', '다은', '소율', '시은', '예린', '아린', '수빈', '유진', '나연'];
+const TYPO = { '준': '줜', '민': '밈', '우': '욱', '서': '셔', '연': '열', '호': '흐', '윤': '률', '하': '항', '도': '돗', '지': '짇', '수': '쉬', '아': '안', '나': '낙', '유': '류', '진': '짐', '원': '왼', '현': '헌', '건': '껀', '은': '언', '채': '챼', '가': '갸', '린': '릳', '빈': '븐', '율': '륩', '석': '셕', '훈': '훗', '영': '엉', '희': '힝', '담': '닮', '슬': '슫', '별': '벼', '솔': '속', '결': '겯', '온': '옫', '후': '휴' };
+
+// 전국 실제 시·군·구 주소 풀 (32곳) — 도로명 + 번지 랜덤, 도장은 해당 지자체장과 정확히 일치
+const ADDR_POOL = [
+  { region: '서울특별시', city: '강남구', seal: '강남구청장', roads: ['테헤란로', '강남대로', '삼성로', '선릉로'] },
+  { region: '서울특별시', city: '마포구', seal: '마포구청장', roads: ['양화로', '홍익로', '월드컵로', '신촌로'] },
+  { region: '서울특별시', city: '송파구', seal: '송파구청장', roads: ['올림픽로', '송파대로', '백제고분로', '위례성대로'] },
+  { region: '서울특별시', city: '종로구', seal: '종로구청장', roads: ['종로', '세종대로', '삼청로', '율곡로'] },
+  { region: '서울특별시', city: '영등포구', seal: '영등포구청장', roads: ['여의대로', '영중로', '당산로', '선유로'] },
+  { region: '부산광역시', city: '해운대구', seal: '해운대구청장', roads: ['해운대로', '센텀로', '좌동로', '달맞이길'] },
+  { region: '부산광역시', city: '부산진구', seal: '부산진구청장', roads: ['중앙대로', '가야대로', '서면로', '동평로'] },
+  { region: '대구광역시', city: '수성구', seal: '수성구청장', roads: ['달구벌대로', '동대구로', '무열로', '범어로'] },
+  { region: '대구광역시', city: '달서구', seal: '달서구청장', roads: ['월배로', '성서로', '와룡로', '호산로'] },
+  { region: '인천광역시', city: '연수구', seal: '연수구청장', roads: ['송도과학로', '컨벤시아대로', '청능대로', '앵고개로'] },
+  { region: '인천광역시', city: '남동구', seal: '남동구청장', roads: ['인주대로', '백범로', '예술로', '논현로'] },
+  { region: '광주광역시', city: '서구', seal: '서구청장', roads: ['상무대로', '무등로', '화정로', '죽봉대로'] },
+  { region: '대전광역시', city: '유성구', seal: '유성구청장', roads: ['대학로', '계룡로', '온천로', '엑스포로'] },
+  { region: '울산광역시', city: '남구', seal: '남구청장', roads: ['삼산로', '돋질로', '번영로', '왕생로'] },
+  { region: '세종특별자치시', city: '', seal: '세종특별자치시장', roads: ['한누리대로', '세종로', '나성로', '보듬로'] },
+  { region: '경기도', city: '수원시', seal: '수원시장', roads: ['수원로', '권선로', '팔달로', '영통로'] },
+  { region: '경기도', city: '성남시', seal: '성남시장', roads: ['판교역로', '분당로', '수정로', '중앙로'] },
+  { region: '경기도', city: '고양시', seal: '고양시장', roads: ['일산로', '호수로', '백마로', '중앙로'] },
+  { region: '경기도', city: '용인시', seal: '용인시장', roads: ['용인대로', '포은대로', '백옥대로', '중부대로'] },
+  { region: '경기도', city: '부천시', seal: '부천시장', roads: ['길주로', '부흥로', '소사로', '조마루로'] },
+  { region: '강원특별자치도', city: '춘천시', seal: '춘천시장', roads: ['중앙로', '후평로', '석사로', '퇴계길'] },
+  { region: '강원특별자치도', city: '강릉시', seal: '강릉시장', roads: ['경강로', '임영로', '해안로', '원당로'] },
+  { region: '강원특별자치도', city: '원주시', seal: '원주시장', roads: ['시청로', '봉산로', '무실로', '건강로'] },
+  { region: '충청북도', city: '청주시', seal: '청주시장', roads: ['상당로', '사직대로', '대성로', '2순환로'] },
+  { region: '충청남도', city: '천안시', seal: '천안시장', roads: ['만남로', '천안대로', '번영로', '충절로'] },
+  { region: '전라북도', city: '전주시', seal: '전주시장', roads: ['백제대로', '기린대로', '팔달로', '홍산로'] },
+  { region: '전라남도', city: '여수시', seal: '여수시장', roads: ['좌수영로', '여문로', '시청로', '국동로'] },
+  { region: '경상북도', city: '포항시', seal: '포항시장', roads: ['포항대로', '희망로', '새천년대로', '중앙로'] },
+  { region: '경상남도', city: '창원시', seal: '창원시장', roads: ['원이대로', '중앙대로', '창원대로', '해안로'] },
+  { region: '제주특별자치도', city: '제주시', seal: '제주시장', roads: ['연삼로', '노형로', '중앙로', '1100로'] },
+  { region: '제주특별자치도', city: '서귀포시', seal: '서귀포시장', roads: ['일주서로', '태평로', '동홍로', '중앙로'] },
+  { region: '경기도', city: '화성시', seal: '화성시장', roads: ['경기대로', '동탄대로', '봉담로', '향남로'] }
+];
+
+function randomAddress() {
+  const p = pick(ADDR_POOL);
+  const road = pick(p.roads);
+  const num = rndInt(101, 399);
+  const text = p.region + ' ' + (p.city ? p.city + ' ' : '') + road + ' ' + num;
+  return { text: text, seal: p.seal, region: p.region, city: p.city, road: road, num: num };
+}
+
+function cloneLook(l) {
+  return {
+    skin: l.skin, hairStyle: l.hairStyle, hairHex: l.hairHex, hairName: l.hairName,
+    capHex: l.capHex, capName: l.capName, glasses: l.glasses, beard: l.beard, mole: l.mole,
+    eyes: l.eyes, brow: l.brow, mouth: l.mouth, shirtHex: l.shirtHex, pantsHex: l.pantsHex
+  };
+}
+function randomLook() {
+  const skin = pick(SKIN_MAEUL);
+  const bald = Math.random() < 0.52;
+  let hairStyle = 'bald', hairHex = MAEUL.hairHex, hairName = '민머리';
+  if (!bald) {
+    hairStyle = pick(HAIR_STYLES);
+    const hc = pick(HAIR_COLORS);
+    hairHex = hc[1]; hairName = hc[0];
+  }
+  let cap = null;
+  if (hairStyle === 'bald' && Math.random() < 0.26) cap = pick(CAPS);
+  let glasses = 'none';
+  const gr = Math.random();
+  if (gr < 0.14) glasses = 'black'; else if (gr < 0.24) glasses = 'gold';
+  let beard = 'none';
+  if (Math.random() < 0.12) beard = Math.random() < 0.55 ? 'mustache' : 'marker';
+  let mole = 'none';
+  if (Math.random() < 0.28) mole = pick(['cheekL', 'cheekR', 'underL', 'underR']);
+  return {
+    skin: skin, hairStyle: hairStyle, hairHex: hairHex, hairName: hairName,
+    capHex: cap ? cap[1] : null, capName: cap ? cap[0] : null,
+    glasses: glasses, beard: beard, mole: mole,
+    eyes: pick(EYE_TYPES), brow: pick(BROW_TYPES), mouth: pick(MOUTH_TYPES),
+    shirtHex: Math.random() < 0.55 ? MAEUL.shirtHex : pick(SHIRTS),
+    pantsHex: Math.random() < 0.7 ? MAEUL.pantsHex : pick(PANTS)
+  };
+}
+function typoName(name) {
+  const last = name[name.length - 1];
+  const rep = TYPO[last];
+  if (rep) return name.slice(0, -1) + rep;
+  return name.slice(0, -1) + 'ᆺ';
+}
+function birthStr(b) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${b.y}.${p(b.m)}.${p(b.d)}`;
+}
+function idNumberStr(b, rndDigit) {
+  const yy = String(b.y).slice(2);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${yy}${p(b.m)}${p(b.d)}-${rndDigit}******`;
+}
+// 위조(fakePhoto): 증명사진과 실제 얼굴이 '다른 사람처럼' 확 보이되 1초 스캔하면 속을 만한 차이
+function makeFakePhotoLook(look) {
+  const photo = cloneLook(look);
+  const kinds = ['hair', 'glasses', 'mole', 'beard', 'skin', 'brow', 'cap'];
+  const kind = pick(kinds);
+  if (kind === 'hair') {
+    if (look.capHex) {
+      photo.capHex = null; photo.capName = null;
+      photo.hairStyle = pick(HAIR_STYLES); const hc = pick(HAIR_COLORS); photo.hairHex = hc[1]; photo.hairName = hc[0];
+    } else if (look.hairStyle === 'bald') {
+      photo.hairStyle = pick(HAIR_STYLES);
+      const hc = pick(HAIR_COLORS); photo.hairHex = hc[1]; photo.hairName = hc[0];
+    } else {
+      photo.hairStyle = 'bald'; photo.hairHex = MAEUL.hairHex; photo.hairName = '민머리';
+    }
+  } else if (kind === 'glasses') {
+    photo.glasses = look.glasses === 'none' ? pick(['black', 'gold']) : 'none';
+  } else if (kind === 'mole') {
+    photo.mole = look.mole === 'none' ? pick(['cheekL', 'cheekR', 'underL', 'underR']) : 'none';
+  } else if (kind === 'beard') {
+    photo.beard = look.beard === 'none' ? 'marker' : 'none';
+  } else if (kind === 'skin') {
+    const others = SKINS.filter(function (h) { return h !== look.skin && h !== '#FFD7B0'; });
+    photo.skin = pick(others);
+    if (photo.skin === look.skin) photo.skin = '#D8A468';
+  } else if (kind === 'brow') {
+    photo.brow = pick(BROW_TYPES.filter(function (b) { return b !== look.brow; }));
+    photo.eyes = pick(EYE_TYPES.filter(function (e) { return e !== look.eyes; }));
+  } else { // cap
+    if (look.capHex) { photo.capHex = null; photo.capName = null; }
+    else { const c = pick(CAPS); photo.capHex = c[1]; photo.capName = c[0]; photo.hairStyle = 'bald'; photo.hairHex = MAEUL.hairHex; photo.hairName = '민머리'; }
+  }
+  return photo;
+}
+function makeGuestData(cfg) {
+  const roll = Math.random();
+  let type;
+  if (roll < cfg.adultRate) type = 'adult';
+  else if (roll < cfg.adultRate + cfg.minorRate) type = 'minor';
+  else type = Math.random() < 0.5 ? 'fakePhoto' : 'fakeName';
+
+  const look = randomLook();
+  if (type === 'minor' && Math.random() < 0.3) look.beard = Math.random() < 0.5 ? 'mustache' : 'marker'; // 2010년생인데 수염?!
+  const claimedName = pick(SURNAMES) + pick(GIVEN);
+  let idName = claimedName;
+  let photoLook = cloneLook(look);
+  let birth;
+  if (type === 'minor') birth = { y: rndInt(2009, 2011), m: rndInt(1, 12), d: rndInt(1, 28) };
+  else birth = { y: rndInt(1994, 2007), m: rndInt(1, 12), d: rndInt(1, 28) };
+
+  if (type === 'fakePhoto') photoLook = makeFakePhotoLook(look);
+  if (type === 'fakeName') idName = typoName(claimedName);
+
+  const backDigit = birth.y < 2000 ? (Math.random() < 0.5 ? 1 : 2) : (Math.random() < 0.5 ? 3 : 4);
+  const addr = randomAddress();
+  return {
+    type: type, look: look, claimedName: claimedName, idName: idName, photoLook: photoLook, birth: birth,
+    idNum: idNumberStr(birth, backDigit),
+    addr: addr.text, seal: addr.seal, region: addr.region, city: addr.city,
+    correctPass: type === 'adult'
+  };
+}
+
+function dayConfig(day) {
+  // v4 시간 스케일: 현실 120초(2분) = PC방 1시간 · 교대는 21:30 시작
+  // Day1 = 180초(게임 1시간 30분: 21:30~23:00 · 22:00 야간 방송 포함), 날마다 30초씩 증가(최대 300초)
+  return {
+    startMin: TIME_SCALE.startMin,
+    nightMin: TIME_SCALE.nightMin,
+    secPerGameMin: TIME_SCALE.secPerGameMin,
+    pcRatePerHour: TIME_SCALE.pcRatePerHour,
+    shiftLen: Math.min(300, 180 + (day - 1) * 30),
+    mentalMax: Math.min(5, 3 + Math.floor((day - 1) / 2)),
+    guestInterval: Math.max(8.5, 21 - (day - 1) * 1.8),
+    // v5.3: 손님 인내심 전반 ×1.6~1.8 (음식 주문 +70% · 민원/수리 +75% · 신분증 +60%)
+    orderPatience: Math.max(40, 58 - (day - 1) * 2.2),          // v5.2: Math.max(20, 34 - (day-1)*1.6) · Day1 58초
+    orderWaitBefore: () => rnd(1.6, 3.6),
+    orderWaitAfter: () => rnd(4.5, 9.5),
+    stayMin: 95, stayMax: 145,            // 현실 95~145초 = 게임 48~72분 (평균 120초 = 1시간)
+    eatTime: Math.max(4.0, 5.6 - (day - 1) * 0.15),
+    // v5.3: 화나는(샷건/진상) 손님 대폭 완화 — 간격 2배 이상 느리게 · 동시 상한 Day5부터 2명 · 진정 유예 +58%
+    angryFirst: Math.max(42, 62 - (day - 1) * 2.4),            // v5.2: Math.max(16, 28 - (day-1)*1.8)
+    angryInterval: Math.max(30, 50 - (day - 1) * 1.8),         // v5.2: Math.max(13, 24 - (day-1)*1.4)
+    angryDur: Math.max(13, 19 - (day - 1) * 0.7),              // v5.2: Math.max(8, 12 - (day-1)*0.6)
+    maxAngry: day >= 5 ? 2 : 1,                                // v5.2: day >= 3 ? 2 : 1
+    maxGuests: 3,
+    idTime: Math.max(16, 26 - (day - 1) * 1.5),                // v5.2: Math.max(10, 16 - (day-1)*1.2) · +62.5%
+    checkTime: Math.max(28, 42 - (day - 1) * 1.5),             // v5.2: Math.max(18, 26 - (day-1)*1.2) · +61.5%
+    // v5.3: 문 앞 신분증 검사 대기 인내심(고정) — v5.2는 26초 하드코딩, 통과 후 빈자리 대기 30초
+    guestPatience: 42,
+    passedPatience: 48,
+    adultRate: Math.max(0.42, 0.58 - (day - 1) * 0.03),
+    minorRate: 0.3,
+    // v5: 카운터 POS 민원 접수 간격 · 인내심
+    complainFirst: () => rnd(13, 24),
+    complainEvery: () => rnd(22, 40),
+    complainPatience: Math.max(28, 46 - (day - 1) * 1.6),      // v5.2: Math.max(16, 26 - (day-1)*1.1) · +77% (Day1 46초)
+    coalesce: 1
+  };
+}
+function gameMinutesAt(timeSec) { return TIME_SCALE.startMin + timeSec / TIME_SCALE.secPerGameMin; }
+function fmtClockMin(min) {
+  const m = Math.floor(min) % 1440;
+  return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+}
+
+/* =========================================================
+   레이아웃 상수 (v5.1 — 사용자 손도면 그대로!)
+   도면(아래→위): 입구(하단 왼쪽) · 시간계산(입구 바로 오른쪽 하단 중앙) · 음료 판매대(왼쪽 벽) ·
+   조리실(왼쪽 벽): 왼쪽 세로 조리대(가스레인지 4화구) · 가운데 입장 가능 구역(걸어 들어가는 열린 통로!) ·
+   오른쪽 세로 모니터 카운터(위 민원접수 · 아래 주문 모니터, 남쪽 아래는 출입구로 열림)
+   컴퓨터 존: 왼쪽 2열 × 5행 = 10석(1~10번) + 오른쪽 2열 × 7행 = 14석(11~24번) = 24석
+   세로 통로: A↔B · B↔C · C↔D 모두 열려 있음 + 행 사이 가로 통로
+   L자 벽: 시간계산 오른쪽에서 위로 올라가 오른쪽 컴퓨터 존 아래쪽 경계
+   ========================================================= */
+const L = {
+  halfW: 6.2, zFar: -10.1, zNear: 10.96, backZ: -9.98,
+  // ---- 좌석: 4열(A,B = 왼쪽 존 / C,D = 오른쪽 존) × 7행(왼쪽 존은 앞 5행만) ----
+  // v5.1: 열 간격을 조금 넓혀 A↔B·B↔C·C↔D 세로 통로를 넉넉히 확보(시각 간격 1.38 / 1.40 / 1.76)
+  colX: [-5.06, -1.82, 1.44, 5.06],
+  rowZ: [-8.9, -6.7, -4.5, -2.3, -0.1, 2.1, 4.3],
+  deskOff: -0.66,      // 책상 중심 = 의자 z - 0.66
+  serveOff: 0.72,      // 서빙/상호작용 지점 = 의자 z + 0.72 (행 사이 통로 한가운데)
+  // ---- 충돌 슬림 박스 (보이는 본체보다 살짝 슬림하게!) ----
+  slimDeskHalf: 0.84,  // 보이는 책상 상판 반폭 0.93 → 충돌 0.84
+  slimDeskZ0: -1.06, slimDeskZ1: -0.24,   // 보이는 책상 z -1.11..-0.21 → 슬림
+  slimChairHalf: 0.30,                    // 보이는 의자 팔걸이 반폭 0.36 → 슬림
+  slimChairZ0: -0.28, slimChairZ1: 0.30,  // 의자 뒤 등받이 돌출도 슬림하게(0.315→0.30)
+  // ---- 입구 (하단 왼쪽) ----
+  doorZ: 10.86,
+  door: { x0: -6.05, x1: -4.02, cx: -5.035, z: 10.86 },
+  doorSpawn: { x: -5.03, z: 10.4 },
+  // ---- 시간계산 부스 (입구 바로 오른쪽, 하단 중앙) ----
+  kiosk: { x0: -3.12, x1: -1.28, cx: -2.2, z0: 9.4, z1: 10.55 },
+  kioskRoute: { x: -2.2, z: 8.95 },
+  // ---- 음료 판매대 (왼쪽 벽, 입구 위) ----
+  drinks: { x0: -6.1, x1: -3.64, z0: 6.03, z1: 8.24, cx: -4.87, cz: 7.135 },
+  // ---- 조리실 (왼쪽 벽 / v5.1 입장 가능 구역 오픈!) ----
+  kitchen: { x0: -6.08, x1: -3.14, z0: 1.15, z1: 5.92, cx: -4.61, cz: 3.535 },
+  stove: { x0: -6.08, x1: -5.14, z0: 1.15, z1: 5.92, cx: -5.61, cz: 3.535 },         // 왼쪽 세로 조리대(4화구)
+  monCounter: { x0: -3.74, x1: -3.14, z0: 1.15, z1: 4.40, cx: -3.44, cz: 2.775 },   // 오른쪽 세로 모니터 카운터
+  passage: { x0: -5.14, x1: -3.74, z0: 1.15, z1: 5.92, cx: -4.44, cz: 3.535 },      // 가운데 입장 가능 구역(열린 바닥 통로)
+  kitchenWall: { x0: -6.12, x1: -3.10, z0: 0.99, z1: 1.16, cx: -4.61, cz: 1.075 },  // 조리실 북쪽 낮은 벽
+  entryOpen: { z: 4.46 },                                                             // 모니터 카운터 남쪽 = 출입구(열림)
+  monX: -4.02,            // v5.2: 안쪽(서쪽)으로 회전한 민원접수·주문 모니터 앞 — 조리실 입장 가능 구역 안
+  monComplaintZ: 1.70,
+  monOrderZ: 2.56,
+  burners: [{ x: -5.61, z: 1.86 }, { x: -5.61, z: 2.98 }, { x: -5.61, z: 4.10 }, { x: -5.61, z: 5.22 }],
+  traySlots: [{ x: -3.52, z: 3.20 }, { x: -3.52, z: 3.68 }, { x: -3.52, z: 4.16 }],
+  trayBoard: { x: -3.52, z0: 2.99, z1: 4.37 },
+  kitchenStand: { x: -4.62, z: 2.98 },   // 조리실 입장 가능 구역 안 · 화구 앞(조리 시작 위치)
+  trayStand: { x: -4.28, z: 3.68 },      // 입장 가능 구역 안 · 완성 접시 트레이 앞
+  counterStand: { x: -2.38, z: 2.56 },   // 홀 쪽 주문 모니터 앞 카운터(POS)
+  // ---- L자 벽: 조리실 앞 홀 오른쪽에서 올라가 오른쪽 컴퓨터 존 아래 경계 ----
+  lWallX: -0.19, lWallZ: 5.56,
+  // ---- 로비 (하단 왼쪽: 입구·시간계산·음료 판매대 앞) ----
+  lobby: { x0: -6.2, x1: -0.19, z0: 5.56, z1: 10.96 },
+  guestSpots: [{ x: -4.72, z: 9.5 }, { x: -3.3, z: 9.0 }, { x: -1.05, z: 8.45 }],
+  albaStart: { x: -2.3, z: 6.5 },
+  // ---- 고정 충돌 장애물 ----
+  obstacleRects: [
+    { x0: -6.30, x1: -5.06, z0: 1.10, z1: 5.98 },    // 조리대(가스레인지 4화구)
+    { x0: -3.80, x1: -3.02, z0: 1.10, z1: 4.46 },    // 모니터 카운터 (그 아래 z>4.46 은 출입구!)
+    { x0: -6.12, x1: -3.10, z0: 0.97, z1: 1.17 },    // 조리실 북쪽 낮은 벽
+    { x0: -6.30, x1: -3.50, z0: 6.00, z1: 8.30 },    // 음료 판매대
+    { x0: -3.26, x1: -1.14, z0: 9.30, z1: 10.90 }    // 시간계산 부스
+  ]
+};
+// 좌석 번호 배치: 1~10 = 왼쪽 존(A,B열 × 5행, 위→아래·왼→오른) / 11~24 = 오른쪽 존(C,D열 × 7행)
+function seatPosOf(id) {
+  if (id <= 10) { const i = id - 1; return { row: Math.floor(i / 2), col: i % 2, zone: 'L' }; }
+  const i = id - 11; return { row: Math.floor(i / 2), col: 2 + (i % 2), zone: 'R' };
+}
+
+/* =========================================================
+   v5.3: 단일 충돌 물리 엔진 (Single Source of Truth)
+   - 렌더링에 쓰이는 가구·구조물의 '화면상 발판(footprint)'에서 COLLIDERS를 그대로 생성
+     (PC 책상 24개 = 상판+모니터+본체 / 의자 / 조리대 / 모니터 카운터 / 음료 매대 / 키오스크 / ㄱ자 파티션 / 외벽)
+   - 이동은 원-대-사각형(Circle vs AABB) 정밀 밀어내기(push-out) + 서브스텝(터널링 0)
+     → 어떤 각도·속도로 비벼도 가구 내부로 절대 진입 불가, 벽면 슬라이딩은 부드럽게!
+   ========================================================= */
+const PLAYER_R = 0.26;          // 플레이어 충돌 반경 (원)
+const NPC_R = 0.20;             // 직원·손님 길찾기 여유 반경
+const DESK_FP = { halfW: 0.93, halfD: 0.45 };              // 책상 상판+모니터+본체 발판 (책상 중심 dz 기준)
+const CHAIR_FP = { halfW: 0.36, back: 0.32, front: 0.31 }; // 의자(팔걸이·등받이 포함) 발판 (좌석 z 기준)
+const COLLIDERS = [];
+(function buildColliders() {
+  const add = function (kind, x0, x1, z0, z1, ref) { COLLIDERS.push({ kind: kind, x0: x0, x1: x1, z0: z0, z1: z1, ref: ref }); };
+  // 1) 외벽 · 파티션 (내부 경계면 기준)
+  add('wall', -99, -6.10, -99, 99);              // 왼쪽 외벽
+  add('wall', 6.10, 99, -99, 99);                // 오른쪽 외벽
+  add('wall', -99, 99, -99, -9.96);              // 뒤쪽 외벽
+  add('wall', -99, 99, 10.74, 99);               // 앞쪽(입구) 외벽
+  add('wall', -0.22, 99, 5.50, 99);              // ㄱ자 파티션 바깥(매장 밖: x>-0.22 · z>5.50)
+  // 2) 고정 가구 — 렌더링 좌표(L.*)에서 그대로 발판 생성 (하드코딩 불일치 0)
+  add('stove', L.stove.x0 - 0.03, L.stove.x1 + 0.03, L.stove.z0 - 0.03, L.stove.z1 + 0.03);                              // 조리대(가스레인지 4화구)
+  add('moncounter', L.monCounter.x0 - 0.05, L.monCounter.x1 + 0.05, L.monCounter.z0 - 0.03, L.monCounter.z1 + 0.03);      // 모니터 카운터
+  add('drinks', L.drinks.x0 - 0.04, L.drinks.x1 + 0.04, L.drinks.z0 - 0.04, L.drinks.z1 + 0.04);                         // 음료 판매대
+  add('kiosk', L.kiosk.x0 - 0.04, L.kiosk.x1 + 0.04, L.kiosk.z0 - 0.04, L.kiosk.z1 + 0.04);                              // 시간계산 키오스크
+  // 3) PC 좌석 24개 — 책상(상판+모니터+본체) + 의자
+  for (let id = 1; id <= 24; id++) {
+    const sp = seatPosOf(id);
+    const sx = L.colX[sp.col], sz = L.rowZ[sp.row], dz = sz + L.deskOff;
+    add('desk', sx - DESK_FP.halfW, sx + DESK_FP.halfW, dz - DESK_FP.halfD, dz + DESK_FP.halfD, id);
+    add('chair', sx - CHAIR_FP.halfW, sx + CHAIR_FP.halfW, sz - CHAIR_FP.back, sz + CHAIR_FP.front, id);
+  }
+})();
+// 좌석 슬롯(그리기·호환용)
+L.seatSlots = [];
+for (let _sid = 1; _sid <= 24; _sid++) {
+  const _sp = seatPosOf(_sid);
+  L.seatSlots.push({ id: _sid, x: L.colX[_sp.col], z: L.rowZ[_sp.row], zone: _sp.zone });
+}
+// v5.3: 행 뒤 가로 통로(서빙/이동 가이드) — 의자 등받이 끝 ~ 다음 행 책상 발판 앞
+const AISLES = L.rowZ.map(function (z, r) { return { z0: z + CHAIR_FP.front, z1: z + 2.2 - 1.11, full: r <= 4 }; });
+// 세로 통로 3곳(A↔B · B↔C · C↔D) — 새 책상 발판 기준 열린 폭
+L.colAisles = [
+  { name: 'A↔B', x0: L.colX[0] + DESK_FP.halfW, x1: L.colX[1] - DESK_FP.halfW, z0: -9.96, z1: 0.96 },
+  { name: 'B↔C', x0: L.colX[1] + DESK_FP.halfW, x1: L.colX[2] - DESK_FP.halfW, z0: -9.96, z1: 5.50 },
+  { name: 'C↔D', x0: L.colX[2] + DESK_FP.halfW, x1: L.colX[3] - DESK_FP.halfW, z0: -9.96, z1: 5.50 }
+];
+function pointBlocked(x, z) {
+  for (let i = 0; i < COLLIDERS.length; i++) {
+    const c = COLLIDERS[i];
+    if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return true;
+  }
+  return false;
+}
+function circleHitsCollider(c, x, z, r) {
+  const nx = clamp(x, c.x0, c.x1), nz = clamp(z, c.z0, c.z1);
+  const dx = x - nx, dz = z - nz;
+  return dx * dx + dz * dz < r * r - 1e-9;
+}
+// 원(반지름 r)이 모든 사각형과 겹치지 않는가
+function circleFree(x, z, r) {
+  if (r === undefined) r = 0;
+  for (let i = 0; i < COLLIDERS.length; i++) if (circleHitsCollider(COLLIDERS[i], x, z, r)) return false;
+  return true;
+}
+// 원(반지름 r)을 모든 사각형 바깥으로 정밀 밀어내기 — 가장 가까운 면/모서리 방향으로 push-out
+function resolveCircle(x, z, r) {
+  if (r === undefined) r = PLAYER_R;
+  for (let iter = 0; iter < 4; iter++) {
+    let pushed = false;
+    for (let i = 0; i < COLLIDERS.length; i++) {
+      const c = COLLIDERS[i];
+      const nx = clamp(x, c.x0, c.x1), nz = clamp(z, c.z0, c.z1);
+      const dx = x - nx, dz = z - nz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= r * r - 1e-9) continue;
+      if (d2 > 1e-12) {
+        const d = Math.sqrt(d2), push = r - d;
+        x += (dx / d) * push; z += (dz / d) * push;
+      } else {
+        // 원 중심이 사각형 내부(옛 저장 위치·텔레포트) → 가장 가까운 면 바깥+반경으로 탈출
+        const l = x - c.x0, rr = c.x1 - x, t = z - c.z0, b = c.z1 - z;
+        const m = Math.min(l, rr, t, b);
+        if (m === l) x = c.x0 - r;
+        else if (m === rr) x = c.x1 + r;
+        else if (m === t) z = c.z0 - r;
+        else z = c.z1 + r;
+      }
+      pushed = true;
+    }
+    if (!pushed) break;
+  }
+  return { x: x, z: z };
+}
+// 서브스텝 원 이동: 이동 벡터를 r*0.4 이하로 잘게 나눠 매 스텝 push-out (터널링·파고들기 0)
+function moveCircle(x, z, dx, dz, r) {
+  if (r === undefined) r = PLAYER_R;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-9) { const q = resolveCircle(x, z, r); return { x: q.x, z: q.z, moved: 0 }; }
+  const maxStep = Math.max(0.02, r * 0.4);
+  const n = Math.max(1, Math.ceil(dist / maxStep));
+  const sx = dx / n, sz = dz / n;
+  for (let i = 0; i < n; i++) {
+    x += sx; z += sz;
+    const q = resolveCircle(x, z, r);
+    x = q.x; z = q.z;
+  }
+  return { x: x, z: z, moved: dist };
+}
+// 걸어 다닐 수 있는 영역 (점 판정) — COLLIDERS 단일 원본
+function walkable(x, z) { return !pointBlocked(x, z); }
+// v5.2: 직접 상호작용 거리 (좌석 서빙 지점 · 손님 · 트레이 · 키오스크) — 이 안에 들어가야 컨텍스트 버튼이 뜬다
+const INTERACT_R = 1.28;
+// 도면 기준 주석: 조리실/음료판매대/시간계산 부스는 obstacleRects로 막혀 있음
+const SEAT_TOTAL = 24;
+const SEAT_Y = 0.02; // R6 안좌 시 앉는 높이 보정
+
+/* =========================================================
+   렌더러 · 카메라 · 씬
+   ========================================================= */
+/* =========================================================
+   렌더러 · 카메라 · 씬 (WebGL/오디오가 실패해도 게임 시작이 죽지 않는 방어 부트)
+   ========================================================= */
+let bootErrors = [];
+function showErr(msg) {
+  try {
+    let el = document.getElementById('err-banner');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'err-banner';
+      el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:99999;background:rgba(60,8,16,.94);color:#ffd9dd;border:1px solid #ff4d5e;border-radius:12px;padding:8px 12px;font:12px/1.4 sans-serif;pointer-events:none;display:none;';
+      document.body.appendChild(el);
+    }
+    el.textContent = '⚠ ' + msg;
+    el.style.display = 'block';
+    clearTimeout(showErr._t);
+    showErr._t = setTimeout(function () { if (el) el.style.display = 'none'; }, 7000);
+  } catch (e) {}
+}
+window.addEventListener('error', function (ev) {
+  try { bootErrors.push(String((ev && ev.message) || 'error')); showErr('오류: ' + ((ev && ev.message) || 'unknown')); } catch (e) {}
+});
+window.addEventListener('unhandledrejection', function (ev) {
+  try { console.warn('[pcbang] unhandled rejection'); } catch (e) {}
+});
+
+/* ---------------------------------------------------------
+   렌더링 모드 상태 (v3): WebGL(정상) → 실패하면 Canvas2D 폴백
+   --------------------------------------------------------- */
+let canvasEl = $('gl');
+let renderer = null;
+let glOK = false;
+let glFailDetail = '';
+let ctxLostFlag = false;
+let glReason = '';
+let renderBroken = false;
+const R2D = {
+  active: false, cv: null, ctx: null, dpr: 1, w: 0, h: 0,
+  staticCv: null, frontCv: null, sctx: null, fctx: null,
+  staticKey: '', drawErr: 0
+};
+
+function freshGlCanvas() {
+  const stage = $('stage');
+  const old = document.getElementById('gl');
+  const c = document.createElement('canvas');
+  c.id = 'gl';
+  if (old && old.parentNode) old.parentNode.replaceChild(c, old);
+  else if (stage) stage.insertBefore(c, stage.firstChild);
+  return c;
+}
+
+function initRenderer() {
+  if (THREE_IS_SHIM || typeof T.WebGLRenderer !== 'function') { glFailDetail = 'THREE stub (no WebGLRenderer)'; return null; }
+  const tries = [
+    // 1) 기존 캔버스 + 고성능
+    function () { return new T.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: false, powerPreference: 'high-performance', depth: true, stencil: false, failIfMajorPerformanceCaveat: false }); },
+    // 2) 새 캔버스 + 기본 옵션(안티앨리어스 끔)
+    function () { canvasEl = freshGlCanvas(); return new T.WebGLRenderer({ canvas: canvasEl, antialias: false, alpha: false, powerPreference: 'default', depth: true, stencil: false, failIfMajorPerformanceCaveat: false }); },
+    // 3) 새 캔버스 + 알파/보존 버퍼
+    function () { canvasEl = freshGlCanvas(); return new T.WebGLRenderer({ canvas: canvasEl, antialias: false, alpha: true, depth: true, stencil: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: false }); },
+    // 4) 컨텍스트를 직접 만들어 넘김 (webgl2 → webgl → experimental-webgl)
+    function () {
+      canvasEl = freshGlCanvas();
+      const attrs = { alpha: false, antialias: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false };
+      let gl = null;
+      const names = ['webgl2', 'webgl', 'experimental-webgl'];
+      for (let i = 0; i < names.length && !gl; i++) {
+        try { gl = canvasEl.getContext(names[i], attrs); } catch (e) { glFailDetail += ' ' + names[i] + ':err'; }
+      }
+      if (!gl) { glFailDetail += ' manual:none'; return null; }
+      return new T.WebGLRenderer({ canvas: canvasEl, context: gl, antialias: false, alpha: false });
+    },
+    // 5) three가 자체 캔버스를 만들게 하고 DOM에 입양
+    function () {
+      const r = new T.WebGLRenderer({ antialias: false, alpha: false });
+      const old = document.getElementById('gl');
+      const dom = r.domElement;
+      dom.id = 'gl';
+      if (old && old.parentNode) old.parentNode.replaceChild(dom, old);
+      canvasEl = dom;
+      return r;
+    }
+  ];
+  for (let i = 0; i < tries.length; i++) {
+    try {
+      const cv = i === 0 ? canvasEl : null;
+      if (cv) { try { cv.addEventListener('webglcontextcreationerror', function (ev) { glFailDetail += ' gce:' + (((ev && ev.statusMessage) || '') + '').slice(0, 80); }, false); } catch (e) {} }
+      const r = tries[i]();
+      if (r && r.domElement) {
+        const g = typeof r.getContext === 'function' ? r.getContext() : null;
+        if (g || i === 4) { renderer = r; glOK = true; return r; }
+      }
+    } catch (e) {
+      glFailDetail += ' t' + i + ':' + (e && e.message ? String(e.message).slice(0, 80) : String(e)).slice(0, 80);
+    }
+  }
+  return null;
+}
+initRenderer();
+if (renderer) {
+  try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); } catch (e) {}
+  try { renderer.outputEncoding = T.sRGBEncoding; } catch (e) {}
+  try { renderer.setClearColor(0x05060f, 1); } catch (e) {}
+  try {
+    canvasEl.style.width = '100%'; canvasEl.style.height = '100%'; canvasEl.style.display = 'block';
+    canvasEl.addEventListener('webglcontextlost', function (ev) {
+      try { ev.preventDefault(); } catch (e) {}
+      ctxLostFlag = true;
+      use2D('CTX_LOST');
+    }, false);
+    canvasEl.addEventListener('webglcontextrestored', function () { ctxLostFlag = false; }, false);
+  } catch (e) {}
+}
+
+/* ---------------------------------------------------------
+   Canvas2D 폴백 모드 전환 + 1줄 진단 배지
+   --------------------------------------------------------- */
+function showDiag(reason) {
+  try {
+    let el = document.getElementById('diag-badge');
+    if (!el) { el = document.createElement('div'); el.id = 'diag-badge'; document.body.appendChild(el); }
+    el.textContent = '2D 모드 · ' + String(reason || 'NO_WEBGL').slice(0, 64);
+    el.classList.remove('hidden');
+  } catch (e) {}
+}
+function hideDiag() {
+  try { const el = document.getElementById('diag-badge'); if (el) el.classList.add('hidden'); } catch (e) {}
+}
+function resize2D() {
+  if (!R2D.active || !R2D.cv) return;
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  R2D.w = w; R2D.h = h; R2D.dpr = dpr;
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (R2D.cv.width !== pw) R2D.cv.width = pw;
+  if (R2D.cv.height !== ph) R2D.cv.height = ph;
+  R2D.staticKey = '';
+}
+function use2D(reason) {
+  glReason = String(reason || 'NO_WEBGL');
+  if (R2D.active) { showDiag(glReason); return; }
+  R2D.active = true;
+  try { bootErrors.push('2D:' + glReason); } catch (e) {}
+  try { const g = document.getElementById('gl'); if (g) g.style.display = 'none'; } catch (e) {}
+  try {
+    const c = document.getElementById('gl2d');
+    if (c) { c.classList.remove('hidden'); c.style.display = 'block'; R2D.cv = c; R2D.ctx = c.getContext('2d'); }
+  } catch (e) {}
+  R2D.staticKey = '';
+  resize2D();
+  showDiag(glReason);
+}
+if (!renderer) use2D(THREE_IS_SHIM ? 'NO_THREE' : 'NO_WEBGL');
+
+const scene = new T.Scene();
+scene.background = new T.Color(0x05060f);
+scene.fog = new T.Fog(0x05060f, 36, 92);   // v5: 전체 보기 거리(≈40)에서도 도면이 또렷하게 보이도록 안개 범위 확장
+
+const camera = new T.PerspectiveCamera(44, 1, 0.1, 170);
+const cam = {
+  y: 0.6, tx: 0.3, tz: 4.4, dist: 16,
+  baseElev: 52 * DEG,
+  mode: 'follow',            // follow | overview
+  ovDist: 27, followDist: 16,
+  manual: false,             // 사용자가 드래그로 팬한 상태(이동 명령 시 추적 복귀)
+  ovTz: 1.35, ovTx: 0
+};
+const camTarget = new T.Vector3(cam.tx, cam.y, cam.tz);
+function updateCamera() {
+  const el = cam.baseElev;
+  const y = Math.sin(el) * cam.dist;
+  const h = Math.cos(el) * cam.dist;
+  camera.position.set(cam.tx, cam.y + y, cam.tz + h);
+  camTarget.set(cam.tx, cam.y, cam.tz);
+  camera.lookAt(camTarget);
+  updateViewInfo();
+}
+
+/* ---------------------------------------------------------
+   v4: 순수 수학 카메라 투영 (Canvas2D 폴백 렌더러 · 버블 정렬 공용)
+   — THREE 카메라와 같은 위치/시선/원근을 그대로 계산합니다.
+   --------------------------------------------------------- */
+const _view = {
+  ex: 0, ey: 18, ez: 12, fx: 0, fy: -0.84, fz: -0.54, rx: 1, ry: 0, rz: 0, ux: 0, uy: 0.54, uz: -0.84,
+  tanV: 0.404, tanH: 0.19, w: 390, h: 844, aspect: 0.46, key: ''
+};
+function updateViewInfo() {
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  const el = cam.baseElev;
+  const vh = Math.sin(el) * cam.dist, hh = Math.cos(el) * cam.dist;
+  const ex = cam.tx, ey = cam.y + vh, ez = cam.tz + hh;
+  let fx = cam.tx - ex, fy = cam.y - ey, fz = cam.tz - ez;
+  const fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+  let rx = -fz, ry = 0, rz = fx;
+  const rl = Math.sqrt(rx * rx + rz * rz) || 1; rx /= rl; rz /= rl;
+  const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+  const fov = (camera && camera.fov) ? camera.fov : 44;
+  const tanV = Math.tan(fov * DEG / 2);
+  const aspect = w / h;
+  const v = _view;
+  v.ex = ex; v.ey = ey; v.ez = ez; v.fx = fx; v.fy = fy; v.fz = fz;
+  v.rx = rx; v.ry = ry; v.rz = rz; v.ux = ux; v.uy = uy; v.uz = uz;
+  v.tanV = tanV; v.tanH = tanV * aspect; v.w = w; v.h = h; v.aspect = aspect;
+  v.key = w + 'x' + h + '|' + ex.toFixed(3) + ',' + ey.toFixed(3) + ',' + ez.toFixed(3) + '|' + fx.toFixed(4) + ',' + fy.toFixed(4) + ',' + fz.toFixed(4) + '|' + aspect.toFixed(4);
+}
+function proj3(x, y, z) {
+  const v = _view;
+  const dx = x - v.ex, dy = y - v.ey, dz = z - v.ez;
+  const zc = dx * v.fx + dy * v.fy + dz * v.fz;
+  const xc = dx * v.rx + dy * v.ry + dz * v.rz;
+  const yc = dx * v.ux + dy * v.uy + dz * v.uz;
+  const d = zc > 0.05 ? zc : 0.05;
+  const nx = xc / (d * v.tanH);
+  const ny = yc / (d * v.tanV);
+  return { x: (nx * 0.5 + 0.5) * v.w, y: (-ny * 0.5 + 0.5) * v.h, d: zc, k: (v.h * 0.5) / (d * v.tanV) };
+}
+/* 월드 좌표 → 화면 픽셀 (3D 모드: THREE 카메라 / 2D 모드: 자체 투영) */
+function projectWorldToScreen(x, y, z) {
+  if (R2D.active) {
+    const p = proj3(x, y, z);
+    return { x: p.x, y: p.y, ok: p.d > 0.1 };
+  }
+  _pv.set(x, y, z);
+  _pv.project(camera);
+  const behind = _pv.z > 1 || _pv.z < -1;
+  return { x: (_pv.x * 0.5 + 0.5) * window.innerWidth, y: (-_pv.y * 0.5 + 0.5) * window.innerHeight, ok: !behind };
+}
+function computeCamDists() {
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  camera.aspect = w / Math.max(1, h);
+  try { camera.updateProjectionMatrix(); } catch (e) {}
+  const halfV = Math.tan((camera.fov * DEG) / 2), halfH = halfV * camera.aspect;
+  const el = cam.baseElev;
+  const roomW = L.halfW * 2 + 0.4;
+  const roomDepth = (L.zNear - L.zFar) * Math.sin(el) + 3.2 * Math.cos(el);
+  // v5: 전체 보기 — 24석 도면 + 로비까지 HUD·조이스틱 사이에 들어오게 여유 마진
+  const ov = Math.max((roomW / 2 + 0.1) / halfH, (roomDepth / 2 + 0.25) / halfV) * 1.16;
+  cam.ovDist = ov;
+  // 추적 모드: 화면 폭 약 5.7유닛(좌석 3열 정도)이 시원하게 보이도록
+  const want = 2.85 / halfH;
+  cam.followDist = Math.min(ov, Math.max(want, ov * 0.5));
+}
+function fitCamera() {
+  const w = window.innerWidth, h = window.innerHeight;
+  try { if (renderer) renderer.setSize(w, h, false); } catch (e) {}
+  try { if (R2D.active) resize2D(); } catch (e) {}
+  computeCamDists();
+  if (typeof S !== 'undefined' && S && S.mode === 'title') { cam.tx = 0; cam.tz = cam.ovTz; cam.dist = cam.ovDist; }
+  else if (typeof S !== 'undefined' && S && S.mode === 'playing') {
+    if (cam.mode === 'overview') { cam.tx = 0; cam.tz = cam.ovTz; cam.dist = cam.ovDist; }
+    else if (cam.dist > cam.ovDist || cam.dist < cam.followDist * 0.5) cam.dist = cam.followDist;
+  } else {
+    cam.tx = 0; cam.tz = cam.ovTz; cam.dist = cam.ovDist;
+  }
+  updateCamera();
+}
+function setViewMode(mode) {
+  cam.mode = (mode === 'overview') ? 'overview' : 'follow';
+  cam.manual = false;
+  if (cam.mode === 'overview') { cam.tx = 0; cam.tz = cam.ovTz; cam.dist = cam.ovDist; }
+  else cam.dist = cam.followDist;
+  updateCamera();
+  const btn = $('btn-view');
+  if (btn) {
+    const ico = btn.querySelector('.sb-ico'), tx = btn.querySelector('.sb-txt');
+    if (ico) ico.textContent = cam.mode === 'overview' ? '🎯' : '🗺️';
+    if (tx) tx.textContent = cam.mode === 'overview' ? '추적' : '전체';
+    btn.classList.toggle('on', cam.mode === 'overview');
+  }
+  try { Sound.ui(); } catch (e) {}
+  toast(cam.mode === 'overview' ? '🗺️ 전체 보기 — 24석 손도면 매장 한눈에!' : '🎯 알바생 추적 카메라!', '', 1000);
+}
+function updateCameraFollow(dt) {
+  if (S.mode === 'title') { cam.tx = 0; cam.tz = cam.ovTz; cam.dist = cam.ovDist; updateCamera(); return; }
+  if (S.mode !== 'playing') return;
+  let dx = 0, dz = 0, dd = 0;
+  if (cam.mode === 'overview' || cam.manual) {
+    dd = (cam.mode === 'overview' ? cam.ovDist : cam.followDist) - cam.dist;
+    if (cam.mode === 'overview') { dx = cam.ovTx - cam.tx; dz = cam.ovTz - cam.tz; }
+  } else {
+    dd = cam.followDist - cam.dist;
+    const wantX = clamp(alba.x * 0.9, -5.2, 5.2);
+    const wantZ = clamp(alba.z - 1.6, -8.4, 8.8);
+    dx = wantX - cam.tx; dz = wantZ - cam.tz;
+  }
+  const k = 1 - Math.exp(-dt * 4.2);
+  if (dx || dz) { cam.tx += dx * k; cam.tz += dz * k; }
+  cam.dist += dd * (1 - Math.exp(-dt * 5.0));
+  updateCamera();
+}
+window.addEventListener('resize', fitCamera);
+window.addEventListener('orientationchange', () => setTimeout(fitCamera, 120));
+
+// 조명
+scene.add(new T.HemisphereLight(0xc2d2ff, 0x3a2a66, 1.05));
+const dirLight = new T.DirectionalLight(0xfff3e4, 0.95);
+dirLight.position.set(4, 18, 10);
+scene.add(dirLight);
+const pinkFill = new T.PointLight(0xff3ea5, 0.6, 15, 2);
+pinkFill.position.set(-2.5, 2.6, -3.8);
+scene.add(pinkFill);
+const cyanFill = new T.PointLight(0x35e7ff, 0.6, 15, 2);
+cyanFill.position.set(2.6, 2.6, -3.8);
+scene.add(cyanFill);
+
+/* =========================================================
+   캔버스 텍스처
+   ========================================================= */
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function roundRectPath(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+}
+function canvasTexture(w, h, draw, opts) {
+  const c = makeCanvas(w, h);
+  const g = c.getContext('2d');
+  draw(g, w, h);
+  const t = new T.CanvasTexture(c);
+  t.encoding = T.sRGBEncoding;
+  t.anisotropy = 4;
+  if (opts && opts.repeat) {
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.repeat.set(opts.repeat[0], opts.repeat[1]);
+  }
+  return t;
+}
+function neonSignTexture(text, c1, c2, opts) {
+  opts = opts || {};
+  const W = 1024, H = opts.h || 224;
+  return canvasTexture(W, H, (g) => {
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(10,7,24,0.94)';
+    roundRectPath(g, 8, 8, W - 16, H - 16, 34); g.fill();
+    g.lineWidth = 7; g.strokeStyle = c1; g.shadowColor = c1; g.shadowBlur = 22;
+    roundRectPath(g, 10, 10, W - 20, H - 20, 32); g.stroke();
+    g.shadowBlur = 0;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 ' + Math.floor(H * (opts.size || 0.5)) + 'px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif';
+    g.shadowColor = c1; g.shadowBlur = 40; g.fillStyle = c1; g.fillText(text, W / 2, H / 2 + 6);
+    g.shadowColor = c2; g.shadowBlur = 20; g.fillStyle = c2; g.fillText(text, W / 2, H / 2 + 6);
+    g.shadowBlur = 0; g.globalAlpha = 0.94; g.fillStyle = '#ffffff'; g.fillText(text, W / 2, H / 2 + 6); g.globalAlpha = 1;
+  });
+}
+function textPlateTexture(text, color, opts) {
+  opts = opts || {};
+  const W = opts.w || 256, H = opts.h || 256;
+  return canvasTexture(W, H, (g) => {
+    g.fillStyle = opts.bg || 'rgba(8,10,26,0.95)';
+    roundRectPath(g, 4, 4, W - 8, H - 8, opts.r === undefined ? 30 : opts.r); g.fill();
+    g.lineWidth = 6; g.strokeStyle = color; g.shadowColor = color; g.shadowBlur = 16;
+    roundRectPath(g, 6, 6, W - 12, H - 12, (opts.r === undefined ? 30 : opts.r) - 2); g.stroke();
+    g.shadowBlur = 14; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 ' + Math.floor(H * (opts.size || 0.56)) + 'px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif';
+    g.fillStyle = color; g.fillText(text, W / 2, H / 2 + 4);
+    g.shadowBlur = 0; g.globalAlpha = 0.9; g.fillStyle = '#fff'; g.fillText(text, W / 2, H / 2 + 4); g.globalAlpha = 1;
+  });
+}
+function floorTexture(rx, ry) {
+  return canvasTexture(128, 128, (g) => {
+    g.fillStyle = '#070a1c'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#0b1230'; g.fillRect(6, 6, 116, 116);
+    g.strokeStyle = '#1a2c5a'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 125, 125);
+    g.fillStyle = 'rgba(53,231,255,0.26)'; g.fillRect(60, 3, 8, 8); g.fillRect(3, 60, 8, 8);
+  }, { repeat: [rx || 7, ry || 12] });
+}
+function kitchenFloorTexture(rx, ry) {
+  // v5.1: 조리실 입장 가능 구역 바닥 타일 (홀 바닥보다 밝은 스틸-블루 타일 → 열린 통로가 한눈에 보임)
+  return canvasTexture(128, 128, function (g) {
+    g.fillStyle = '#0a1630'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#17305a'; g.fillRect(5, 5, 118, 118);
+    g.strokeStyle = '#3568b0'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 125, 125);
+    g.fillStyle = 'rgba(53,231,255,0.26)'; g.fillRect(9, 60, 7, 8); g.fillRect(60, 9, 8, 7);
+    g.fillStyle = 'rgba(255,255,255,0.055)'; g.fillRect(24, 24, 80, 80);
+  }, { repeat: [rx || 3, ry || 4] });
+}
+function monitorTexture(variant) {
+  return canvasTexture(512, 256, (g, W, H) => {
+    g.fillStyle = '#070b1e'; g.fillRect(0, 0, W, H);
+    if (variant === 0) { // 배틀로얄
+      const gr = g.createLinearGradient(0, 0, 0, H);
+      gr.addColorStop(0, '#2b1a6b'); gr.addColorStop(0.55, '#ff5e5e'); gr.addColorStop(1, '#ffb347');
+      g.fillStyle = gr; g.fillRect(0, 14, W, H - 14);
+      g.fillStyle = '#1e2a55';
+      [[40, 160, 90, 82], [190, 126, 70, 116], [330, 168, 120, 74]].forEach(b => g.fillRect(b[0], b[1], b[2], b[3]));
+      g.fillStyle = '#ffe14d'; g.fillRect(240, 104, 12, 28); g.fillRect(232, 112, 28, 12);
+      g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(256, 130, 20, 0, 7); g.stroke();
+      g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(12, 12, 150, 24); g.fillRect(W - 150, 12, 138, 30);
+      g.fillStyle = '#ffffff'; g.font = '900 20px "Black Han Sans", sans-serif'; g.fillText('RAMEN ROYALE', 18, 31);
+      g.fillStyle = '#3dffa2'; g.fillRect(W - 146, 40, 120, 10);
+    } else if (variant === 1) { // 판타지 AOS
+      const gr = g.createLinearGradient(0, 0, W, H);
+      gr.addColorStop(0, '#083b2e'); gr.addColorStop(0.5, '#0f7a52'); gr.addColorStop(1, '#0a2a4a');
+      g.fillStyle = gr; g.fillRect(0, 0, W, H);
+      g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(30, 214); g.lineTo(190, 138); g.lineTo(330, 170); g.lineTo(490, 54); g.stroke();
+      ['#ff3ea5', '#35e7ff', '#ffe14d', '#3dffa2', '#ff7a3d'].forEach((c, i) => {
+        const x = 70 + i * 88, y = 170 - (i % 2) * 62;
+        g.fillStyle = c; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill();
+        g.fillStyle = '#000'; g.fillRect(x - 22, y - 36, 44, 8);
+        g.fillStyle = i % 2 ? '#3dffa2' : '#ff4d5e'; g.fillRect(x - 22, y - 36, 22 + (i * 5) % 22, 8);
+      });
+      g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, H - 34, W, 34);
+      g.fillStyle = '#ffe14d'; g.font = '900 20px "Black Han Sans", sans-serif'; g.fillText('냥이 LOL · 5vs5', 14, H - 11);
+      g.fillStyle = '#35e7ff'; g.fillRect(W - 150, H - 24, 130, 12);
+    } else if (variant === 2) { // 블록 크래프트
+      g.fillStyle = '#58b5ff'; g.fillRect(0, 0, W, 150);
+      g.fillStyle = '#7ad04a'; g.fillRect(0, 140, W, 116);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
+        if ((i * 7 + j * 3) % 3 === 0) { g.fillStyle = '#5a8f3a'; g.fillRect(i * 64, 140 + j * 36, 64, 36); }
+      }
+      g.fillStyle = '#f2e7c9'; g.fillRect(120, 106, 64, 64); g.fillStyle = '#b3541e'; g.fillRect(140, 126, 24, 24);
+      g.fillStyle = '#ffd23f'; g.fillRect(300, 90, 48, 48);
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, W, 30);
+      g.fillStyle = '#fff'; g.font = '900 19px "Black Han Sans", sans-serif'; g.fillText('쿠키 크래프트', 14, 23);
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W / 2 - 110, H - 44, 220, 30);
+      for (let i = 0; i < 5; i++) { g.fillStyle = ['#ff3ea5', '#35e7ff', '#ffe14d', '#3dffa2', '#a06bff'][i]; g.fillRect(W / 2 - 104 + i * 42, H - 38, 30, 18); }
+    } else { // 네온 FPS
+      g.fillStyle = '#0b0d24'; g.fillRect(0, 0, W, H);
+      g.strokeStyle = '#35e7ff'; g.lineWidth = 2;
+      for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(0, 76 + i * 19); g.lineTo(W, 76 + i * 19); g.stroke(); }
+      g.strokeStyle = '#ff3ea5'; g.beginPath(); g.moveTo(W / 2, 62); g.lineTo(40, H); g.moveTo(W / 2, 62); g.lineTo(W - 40, H); g.stroke();
+      g.strokeStyle = '#ffe14d'; g.lineWidth = 5; g.beginPath(); g.moveTo(80, 184); g.lineTo(240, 104); g.moveTo(430, 176); g.lineTo(310, 122); g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(256, 128, 26, 0, 7); g.moveTo(256, 92); g.lineTo(256, 116); g.moveTo(256, 140); g.lineTo(256, 164); g.moveTo(220, 128); g.lineTo(244, 128); g.moveTo(268, 128); g.lineTo(292, 128); g.stroke();
+      g.fillStyle = '#ff4d5e'; g.font = '900 22px "Black Han Sans", sans-serif'; g.fillText('HEADSHOT!', 16, 34);
+      g.fillStyle = '#35e7ff'; g.fillRect(16, H - 30, 180, 12);
+    }
+    // 스캔라인
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 2);
+  });
+}
+function glassDoorLabelTexture(text) {
+  return canvasTexture(512, 512, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 150px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif';
+    g.fillStyle = '#35e7ff'; g.shadowColor = '#35e7ff'; g.shadowBlur = 26; g.fillText(text, W / 2, 190);
+    g.shadowColor = '#ff3ea5'; g.fillStyle = '#ff9ed4'; g.shadowBlur = 16; g.fillText(text, W / 2, 350);
+    g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,.9)'; g.font = '900 70px "Jua", sans-serif'; g.fillText('24H', W / 2, 350);
+  });
+}
+function clockNeonTexture() {
+  return canvasTexture(512, 220, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(10,7,24,.94)'; roundRectPath(g, 6, 6, W - 12, H - 12, 30); g.fill();
+    g.lineWidth = 6; g.strokeStyle = '#ff3ea5'; g.shadowColor = '#ff3ea5'; g.shadowBlur = 18; roundRectPath(g, 8, 8, W - 16, H - 16, 28); g.stroke();
+    g.shadowBlur = 16; g.fillStyle = '#ff8ccb'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 118px "Black Han Sans", "Jua", sans-serif'; g.fillText('22:00', W / 2, H / 2 - 10);
+    g.font = '700 40px "Jua", "Noto Sans CJK KR", sans-serif'; g.fillStyle = '#ffe14d'; g.fillText('CUT · 성인만', W / 2, H - 42);
+  });
+}
+
+/* =========================================================
+   3D 월드 구성
+   ========================================================= */
+const W = {
+  rgbMats: [],     // RGB 사이클 머티리얼 {mat, phase, kind}
+  neonMats: [],    // 깜빡임용
+  steamPuffs: [],  // {points, vel, life, active, getPos}
+  seats: [],
+  burners: [],
+  trayDish: [null, null, null],
+  hitTargets: [],  // 레이캐스트 대상
+  demoGuests: []
+};
+
+function lambert(color, opts) {
+  opts = opts || {};
+  const m = new T.MeshLambertMaterial({ color: color });
+  if (opts.emissive !== undefined) { m.emissive = new T.Color(opts.emissive); m.emissiveIntensity = opts.ei === undefined ? 1 : opts.ei; }
+  if (opts.opacity !== undefined) { m.transparent = true; m.opacity = opts.opacity; }
+  return m;
+}
+function basic(color, opts) {
+  opts = opts || {};
+  const m = new T.MeshBasicMaterial({ color: color });
+  if (opts.opacity !== undefined) { m.transparent = true; m.opacity = opts.opacity; }
+  if (opts.side) m.side = opts.side;
+  return m;
+}
+function addBox(parent, w, h, d, color, x, y, z, opts) {
+  opts = opts || {};
+  let mat;
+  if (opts.basic) mat = basic(color, opts);
+  else mat = lambert(color, { emissive: opts.emissive !== undefined ? opts.emissive : (opts.glow ? color : undefined), ei: opts.ei, opacity: opts.opacity });
+  if (opts.visibleMat === false) mat.visible = false;
+  const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  if (opts.ry) m.rotation.y = opts.ry;
+  if (opts.rx) m.rotation.x = opts.rx;
+  if (opts.rz) m.rotation.z = opts.rz;
+  parent.add(m);
+  return m;
+}
+function addCyl(parent, rt, rb, h, color, x, y, z, opts) {
+  opts = opts || {};
+  let mat;
+  if (opts.basic) mat = basic(color, opts);
+  else mat = lambert(color, { emissive: opts.emissive !== undefined ? opts.emissive : (opts.glow ? color : undefined), ei: opts.ei, opacity: opts.opacity });
+  const m = new T.Mesh(new T.CylinderGeometry(rt, rb, h, opts.seg || 14), mat);
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+function addPlane(parent, w, h, mat, x, y, z, opts) {
+  opts = opts || {};
+  const m = new T.Mesh(new T.PlaneGeometry(w, h), mat);
+  m.position.set(x, y, z);
+  if (opts.ry) m.rotation.y = opts.ry;
+  if (opts.rx) m.rotation.x = opts.rx;
+  parent.add(m);
+  return m;
+}
+function addHitbox(parent, w, h, d, x, y, z, data) {
+  const mat = new T.MeshBasicMaterial();
+  mat.visible = false;
+  const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.userData.interact = data;
+  parent.add(m);
+  W.hitTargets.push(m);
+  return m;
+}
+
+/* ---- v4: 공유 지오메트리/머티리얼 + 인스턴싱(20석 성능 안전) ---- */
+const GEO = {};
+const MAT = {};
+const INST = {};
+function sharedGeo(kind, a, b, c) {
+  const k = kind + '|' + a + '|' + b + '|' + c;
+  if (!GEO[k]) {
+    if (kind === 'box') GEO[k] = new T.BoxGeometry(a, b, c);
+    else if (kind === 'cyl') GEO[k] = new T.CylinderGeometry(a, b, c, 12);
+    else if (kind === 'plane') GEO[k] = new T.PlaneGeometry(a, b);
+    else if (kind === 'cir') GEO[k] = new T.CircleGeometry(a, b);
+  }
+  return GEO[k];
+}
+function sharedMat(key, color, opts) { if (!MAT[key]) MAT[key] = lambert(color, opts); return MAT[key]; }
+function instAdd(key, geo, mat, x, y, z, opts) {
+  if (!INST[key]) INST[key] = { geo: geo, mat: mat, list: [] };
+  opts = opts || {};
+  INST[key].list.push({ x: x, y: y, z: z, rx: opts.rx || 0, ry: opts.ry || 0, rz: opts.rz || 0 });
+}
+function flushInstances() {
+  if (typeof T.InstancedMesh !== 'function' || typeof T.Object3D !== 'function') return;
+  Object.keys(INST).forEach(function (key) {
+    const it = INST[key];
+    try {
+      const im = new T.InstancedMesh(it.geo, it.mat, it.list.length);
+      const dummy = new T.Object3D();
+      for (let i = 0; i < it.list.length; i++) {
+        const q = it.list[i];
+        dummy.position.set(q.x, q.y, q.z);
+        dummy.rotation.set(q.rx, q.ry, q.rz);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      }
+      try { im.instanceMatrix.needsUpdate = true; } catch (e) {}
+      im.castShadow = true; im.receiveShadow = false; im.frustumCulled = false;
+      scene.add(im);
+    } catch (e) {
+      for (let i = 0; i < it.list.length; i++) {
+        const q = it.list[i];
+        try { const m = new T.Mesh(it.geo, it.mat); m.position.set(q.x, q.y, q.z); m.rotation.set(q.rx, q.ry, q.rz); scene.add(m); } catch (e2) {}
+      }
+    }
+  });
+  Object.keys(INST).forEach(function (k) { delete INST[k]; });
+}
+
+function buildRoom() {
+  const HW = L.halfW;
+  // ---- 바닥 ① 메인 홀 (위쪽 전체) + ② 로비 (하단 왼쪽, L자) ----
+  let floorMain;
+  try {
+    floorMain = new T.MeshStandardMaterial({ map: floorTexture(7, 9), color: 0x8f90b4, roughness: 0.9, metalness: 0.0 });
+    const ptF = procTextureSet('tile', 256, 5, 10, 2.6);
+    floorMain.normalMap = ptF.normal;
+    floorMain.normalScale = new T.Vector2(1.15, 1.15);
+    floorMain.roughnessMap = ptF.rough;
+  } catch (e) { floorMain = new T.MeshLambertMaterial({ map: floorTexture(7, 9), color: 0xffffff }); }
+  const mainLen = L.lWallZ - L.zFar;
+  const floor1 = addPlane(scene, HW * 2 + 0.12, mainLen + 0.1, floorMain, 0, 0, (L.zFar + L.lWallZ) / 2, { rx: -Math.PI / 2 });
+  floor1.receiveShadow = true;
+  const lobW = (L.lWallX) - (-HW), lobD = L.zNear - L.lWallZ;
+  let floorLob;
+  try { floorLob = new T.MeshLambertMaterial({ map: floorTexture(4, 3), color: 0xb9b6d8 }); } catch (e) { floorLob = lambert(0x1a2350); }
+  const floor2 = addPlane(scene, lobW + 0.1, lobD + 0.08, floorLob, (-HW + L.lWallX) / 2, 0, (L.lWallZ + L.zNear) / 2, { rx: -Math.PI / 2 });
+  floor2.receiveShadow = true;
+
+  // 행 뒤 통로 네온 가이드 라인 (도면의 각 행 아래)
+  AISLES.forEach(function (a, r) {
+    const zl = (a.z0 + a.z1) / 2;
+    const x0 = a.full ? -5.66 : -0.4, x1 = 5.66;
+    addBox(scene, x1 - x0, 0.016, 0.05, r % 2 ? 0x35e7ff : 0xff3ea5, (x0 + x1) / 2, 0.009, zl, { basic: true, opacity: 0.22 });
+  });
+  // v5.1: 세로 통로 3곳(A↔B · B↔C · C↔D) 경계 가이드 — 넓게 뚫린 세로 통로를 바닥에 표시
+  L.colAisles.forEach(function (ca, ci) {
+    const zl = ca.z1 - ca.z0, cz = (ca.z0 + ca.z1) / 2;
+    addBox(scene, 0.05, 0.016, zl, 0x35e7ff, ca.x0, 0.009, cz, { basic: true, opacity: 0.26 });
+    addBox(scene, 0.05, 0.016, zl, 0x35e7ff, ca.x1, 0.009, cz, { basic: true, opacity: 0.26 });
+    addBox(scene, ca.x1 - ca.x0, 0.016, 0.04, ci === 1 ? 0xff3ea5 : 0x3dffa2, (ca.x0 + ca.x1) / 2, 0.009, ca.z0 + 0.08, { basic: true, opacity: 0.28 });
+  });
+
+  // ---- 뒷벽 (도면 위쪽 벽) ----
+  const backWall = addBox(scene, HW * 2 + 0.24, 3.3, 0.26, 0x120e2c, 0, 1.65, L.backZ);
+  upgradeToStandard(backWall, 'brick', 4, 1.5, 3.0, 1.0, 0.0, 1.25);
+  try { backWall.material.color.setHex(0x0c0a22); } catch (e) {}
+  backWall.receiveShadow = true;
+  addBox(scene, HW * 2 - 0.6, 0.055, 0.04, 0xff3ea5, 0, 0.16, L.backZ + 0.14, { basic: true, opacity: 0.9 });
+  addBox(scene, 0.05, 2.7, 0.04, 0x35e7ff, -HW + 0.35, 1.45, L.backZ + 0.14, { basic: true, opacity: 0.75 });
+  addBox(scene, 0.05, 2.7, 0.04, 0x35e7ff, HW - 0.35, 1.45, L.backZ + 0.14, { basic: true, opacity: 0.75 });
+  for (let i = 0; i < 11; i++) addBox(scene, 0.03, 2.7, 0.03, 0x221c4c, -4.9 + i * 0.98, 1.5, L.backZ + 0.14, { basic: true, opacity: 0.7 });
+  const backSignMat = new T.MeshBasicMaterial({ map: neonSignTexture('GAME ZONE · 1~24', '#35e7ff', '#b9f4ff', { size: 0.42 }), transparent: true });
+  addPlane(scene, 4.6, 0.6, backSignMat, 0, 2.68, L.backZ + 0.145);
+  W.neonMats.push({ mat: backSignMat, phase: 0.4 });
+  const posterA = new T.MeshBasicMaterial({ map: textPlateTexture('1시간 1,000', '#ffe14d', { w: 384, h: 144, size: 0.36, r: 22 }), transparent: true });
+  addPlane(scene, 1.25, 0.47, posterA, -3.4, 1.55, L.backZ + 0.145);
+  const posterB = new T.MeshBasicMaterial({ map: textPlateTexture('3시간 2,500', '#3dffa2', { w: 384, h: 144, size: 0.36, r: 22 }), transparent: true });
+  addPlane(scene, 1.25, 0.47, posterB, 3.4, 1.55, L.backZ + 0.145);
+
+  // ---- 낮은 벽: 왼쪽 벽 · 오른쪽 벽 · L자 벽(가로 + 세로) ----
+  const zcMain = (L.zFar + L.lWallZ) / 2, lenMain = L.lWallZ - L.zFar;
+  addBox(scene, 0.22, 0.8, L.zNear - L.zFar, 0x100d24, -HW - 0.05, 0.4, (L.zFar + L.zNear) / 2);
+  addBox(scene, 0.06, 0.05, L.zNear - L.zFar, 0xff3ea5, -HW + 0.08, 0.82, (L.zFar + L.zNear) / 2, { basic: true, opacity: 0.85 });
+  addBox(scene, 0.22, 0.8, lenMain, 0x100d24, HW + 0.05, 0.4, zcMain);
+  addBox(scene, 0.06, 0.05, lenMain, 0x35e7ff, HW - 0.08, 0.82, zcMain, { basic: true, opacity: 0.85 });
+  // L자 벽 가로 (오른쪽 컴퓨터 존 아래 경계): x = lWallX .. HW, z = lWallZ
+  const lwW = HW - L.lWallX;
+  addBox(scene, lwW, 0.8, 0.22, 0x100d24, (L.lWallX + HW) / 2, 0.4, L.lWallZ + 0.06);
+  addBox(scene, lwW - 0.2, 0.05, 0.06, 0x35e7ff, (L.lWallX + HW) / 2, 0.82, L.lWallZ - 0.05, { basic: true, opacity: 0.85 });
+  // L자 벽 세로 (조리실 홀 오른쪽 → 로비 오른쪽 경계)
+  const lvD = L.zNear - L.lWallZ;
+  addBox(scene, 0.22, 0.8, lvD, 0x100d24, L.lWallX, 0.4, (L.lWallZ + L.zNear) / 2);
+  addBox(scene, 0.06, 0.05, lvD - 0.2, 0x35e7ff, L.lWallX - 0.05, 0.82, (L.lWallZ + L.zNear) / 2, { basic: true, opacity: 0.85 });
+
+  // ---- 입구 (하단 왼쪽) + 전면 유리 슬라이딩 도어 ----
+  const D = L.door, dz = L.doorZ;
+  const dw = D.x1 - D.x0; // 2.03
+  // 문틀
+  addBox(scene, 0.1, 1.4, 0.16, 0x7f8fc0, D.x0, 0.7, dz);
+  addBox(scene, 0.1, 1.4, 0.16, 0x7f8fc0, D.x1, 0.7, dz);
+  addBox(scene, dw + 0.2, 0.1, 0.18, 0x7f8fc0, D.cx, 1.42, dz);
+  // 유리 슬라이딩 도어 2짝
+  const glassMat = new T.MeshLambertMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.26, emissive: 0x1b4f6a, emissiveIntensity: 0.7 });
+  const gL = addBox(scene, dw / 2 - 0.06, 1.2, 0.05, 0xffffff, D.cx - dw / 4, 0.64, dz); gL.material = glassMat;
+  const gR = addBox(scene, dw / 2 - 0.06, 1.2, 0.05, 0xffffff, D.cx + dw / 4, 0.64, dz); gR.material = glassMat;
+  addBox(scene, 0.05, 0.38, 0.07, 0xffd23f, D.cx - 0.2, 0.64, dz + 0.05);
+  addBox(scene, 0.05, 0.38, 0.07, 0xffd23f, D.cx + 0.2, 0.64, dz + 0.05);
+  const doorLabelMat = new T.MeshBasicMaterial({ map: glassDoorLabelTexture('입구'), transparent: true, opacity: 0.62 });
+  addPlane(scene, 0.72, 0.72, doorLabelMat, D.cx - dw / 4, 0.66, dz + 0.034);
+  const openMat = new T.MeshBasicMaterial({ map: neonSignTexture('OPEN 24H', '#3dffa2', '#b6ffd8', { h: 160, size: 0.52 }), transparent: true });
+  addPlane(scene, 1.05, 0.31, openMat, D.cx, 1.66, dz - 0.04);
+  W.neonMats.push({ mat: openMat, phase: 2.1 });
+  // 입구 매트
+  addBox(scene, 1.7, 0.02, 0.62, 0x3a2a60, D.cx, 0.012, dz - 0.55);
+  addBox(scene, 1.4, 0.024, 0.4, 0x5a3ea8, D.cx, 0.014, dz - 0.55, { basic: true, opacity: 0.6 });
+  // 입구 ~ 시간계산 사이 낮은 유리 칸막이 (하단 벽 오른쪽 구간)
+  const railW = L.lWallX - D.x1 - 0.05;
+  addBox(scene, railW, 0.52, 0.14, 0x130f2a, (D.x1 + L.lWallX) / 2, 0.26, dz + 0.08);
+  addBox(scene, railW - 0.2, 0.05, 0.06, 0xff3ea5, (D.x1 + L.lWallX) / 2, 0.55, dz + 0.02, { basic: true, opacity: 0.8 });
+  try {
+    W.tex2d = {
+      backSign: backSignMat.map.image, posterA: posterA.map.image, posterB: posterB.map.image,
+      doorLabel: doorLabelMat.map.image, open: openMat.map.image
+    };
+  } catch (e) {}
+  // 문 탭 히트박스
+  addHitbox(scene, dw + 0.2, 1.5, 0.5, D.cx, 0.72, dz - 0.05, { kind: 'door' });
+}
+
+/* ---- 조리실 (도면: 왼쪽 벽 세로 카운터 · 안쪽 화구/냄비 2개 · 홀 쪽 민원접수/주문 모니터) ---- */
+/* ---- 조리실 (v5.1: 손도면대로 입장 가능 구역 오픈!) ----
+   왼쪽 세로 = 조리대(가스레인지 4화구) · 가운데 = 입장 가능 구역(걸어 들어가는 열린 타일 바닥 통로) ·
+   오른쪽 세로 = 모니터 카운터(위 민원접수 · 아래 주문 모니터) · 모니터 카운터 남쪽(z>4.46)은 출입구로 열림 */
+function buildKitchen() {
+  const K0 = L.kitchen, ST = L.stove, MC = L.monCounter, KW = L.kitchenWall;
+  // ---- 조리실 바닥 타일 (입장 가능 구역 = 열린 바닥!) ----
+  let kFloorMat;
+  try { kFloorMat = new T.MeshLambertMaterial({ map: kitchenFloorTexture(3, 4), color: 0xd6e6ff }); }
+  catch (e) { kFloorMat = lambert(0x1c3158); }
+  const kFloor = addPlane(scene, K0.x1 - K0.x0, K0.z1 - K0.z0, kFloorMat, K0.cx, 0.014, K0.cz, { rx: -Math.PI / 2 });
+  kFloor.receiveShadow = true;
+  // 입장 가능 구역 바닥 경계 네온 (조리대 쪽 · 모니터 카운터 쪽 · 남쪽 출입구)
+  addBox(scene, 0.055, 0.016, K0.z1 - K0.z0 - 0.18, 0x35e7ff, ST.x1 + 0.05, 0.03, K0.cz, { basic: true, opacity: 0.55 });
+  addBox(scene, 0.055, 0.016, MC.z1 - MC.z0 - 0.1, 0x35e7ff, MC.x0 - 0.05, 0.03, MC.cz, { basic: true, opacity: 0.55 });
+  addBox(scene, MC.x1 - MC.x0 + 0.08, 0.05, 0.055, 0x3dffa2, MC.cx, 0.03, L.entryOpen.z + 0.04, { basic: true, opacity: 0.75 });
+  // 바닥 '입장 가능 구역' 표지 (남쪽 출입구 앞 바닥)
+  const passMat = new T.MeshBasicMaterial({ map: textPlateTexture('입장 가능 구역', '#35e7ff', { w: 640, h: 160, size: 0.44, r: 28, bg: 'rgba(8,20,40,0.88)' }), transparent: true });
+  addPlane(scene, 1.16, 0.29, passMat, -4.5, 0.026, 5.02, { rx: -Math.PI / 2 });
+  W.neonMats.push({ mat: passMat, phase: 0.6 });
+  W.tex2d.passage = passMat.map.image;
+
+  // ---- 조리실 북쪽 낮은 벽 (통로가 북쪽으로 뚫고 나가지 않게) ----
+  const kwW = KW.x1 - KW.x0, kwD = KW.z1 - KW.z0;
+  const kwBody = addBox(scene, kwW, 0.95, kwD, 0x131c36, KW.cx, 0.475, (KW.z0 + KW.z1) / 2);
+  upgradeToStandard(kwBody, 'brick', 2, 1, 1.6, 1.1, 0.0, 0.8);
+  addBox(scene, kwW - 0.1, 0.05, 0.035, 0x35e7ff, KW.cx, 0.9, KW.z1 - 0.02, { basic: true, opacity: 0.75 });
+
+  // ---- 왼쪽 세로 조리대 (가스레인지 4화구) ----
+  const stW = ST.x1 - ST.x0, stD = ST.z1 - ST.z0;
+  const stoveBody = addBox(scene, stW, 0.9, stD, 0x15203f, ST.cx, 0.45, ST.cz);
+  const stoveTop = addBox(scene, stW + 0.05, 0.06, stD + 0.05, 0x3a4b70, ST.cx, 0.93, ST.cz);
+  upgradeToStandard(stoveBody, 'brick', 2, 1, 2.2, 1.0, 0.0, 1.0);
+  try { stoveBody.material.color.setHex(0x0f1830); } catch (e) {}
+  upgradeToStandard(stoveTop, 'brushed', 2, 1, 2.0, 0.5, 0.2, 0.9);
+  stoveTop.receiveShadow = true; stoveBody.castShadow = true;
+  addBox(scene, 0.04, 0.05, stD - 0.3, 0xffd23f, ST.x1 + 0.03, 0.8, ST.cz, { basic: true, opacity: 0.9 });
+
+  // 냄비 스택 + 컵라면 + 수저통 (조리대 위 양 끝)
+  for (let i = 0; i < 4; i++) addCyl(scene, 0.115, 0.1, 0.08, 0xf0f0f0, ST.x0 + 0.13, 0.99 + i * 0.085, 5.74);
+  for (let i = 0; i < 3; i++) addCyl(scene, 0.07, 0.055, 0.11, [0xff4d5e, 0xffd23f, 0xff8a00][i], ST.x0 + 0.12, 1.02, 1.32 + i * 0.17);
+  addCyl(scene, 0.05, 0.05, 0.12, 0x9fb0d6, ST.x0 + 0.12, 1.02, 2.42);
+
+  // 화구 4개 (도면: 조리대 왼쪽에 세로로 4개!)
+  L.burners.forEach(function (bp, i) {
+    addCyl(scene, 0.27, 0.27, 0.022, 0x0b0d16, bp.x, 0.97, bp.z);
+    const ringMat = new T.MeshBasicMaterial({ color: 0x4a2410 });
+    const ring = new T.Mesh(new T.TorusGeometry(0.215, 0.028, 8, 28), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(bp.x, 0.985, bp.z); scene.add(ring);
+    const glowMat = new T.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.0, blending: T.AdditiveBlending, depthWrite: false });
+    const glow = new T.Mesh(new T.CircleGeometry(0.3, 24), glowMat);
+    glow.rotation.x = -Math.PI / 2; glow.position.set(bp.x, 0.988, bp.z); scene.add(glow);
+    const pot = new T.Group(); pot.position.set(bp.x, 0.995, bp.z); scene.add(pot);
+    addCyl(pot, 0.2, 0.185, 0.17, 0xc5cfdf, 0, 0.085, 0);
+    addCyl(pot, 0.205, 0.205, 0.02, 0xe6edf7, 0, 0.175, 0);
+    addBox(pot, 0.06, 0.035, 0.11, 0x8a94a8, -0.22, 0.13, 0);
+    addBox(pot, 0.06, 0.035, 0.11, 0x8a94a8, 0.22, 0.13, 0);
+    const N = 22;
+    const geo = new T.BufferGeometry();
+    const pos = new Float32Array(N * 3);
+    const vel = [];
+    for (let k = 0; k < N; k++) {
+      pos[k * 3] = rnd(-0.14, 0.14); pos[k * 3 + 1] = rnd(0, 0.9); pos[k * 3 + 2] = rnd(-0.14, 0.14);
+      vel.push({ x: rnd(-0.05, 0.05), y: rnd(0.28, 0.55), z: rnd(-0.05, 0.05), p: rnd(0, 1) });
+    }
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    const pmat = new T.PointsMaterial({ color: 0xffffff, size: 0.085, transparent: true, opacity: 0.0, depthWrite: false, sizeAttenuation: true });
+    const pts = new T.Points(geo, pmat);
+    pts.position.set(bp.x, 1.14, bp.z); scene.add(pts);
+    W.burners.push({ idx: i, x: bp.x, z: bp.z, ringMat, glowMat, pot, steam: pts, steamPos: pos, steamVel: vel, steamCount: N, cooking: null });
+  });
+
+  // ---- 오른쪽 세로 모니터 카운터 (남쪽 끝 z=4.40 아래는 출입구로 열림!) ----
+  const mcW = MC.x1 - MC.x0, mcD = MC.z1 - MC.z0;
+  const mcBody = addBox(scene, mcW, 0.9, mcD, 0x15203f, MC.cx, 0.45, MC.cz);
+  const mcTop = addBox(scene, mcW + 0.05, 0.06, mcD + 0.05, 0x3a4b70, MC.cx, 0.93, MC.cz);
+  upgradeToStandard(mcBody, 'brick', 2, 1, 2.2, 1.0, 0.0, 1.0);
+  try { mcBody.material.color.setHex(0x0f1830); } catch (e) {}
+  upgradeToStandard(mcTop, 'brushed', 2, 1, 2.0, 0.5, 0.2, 0.9);
+  mcTop.receiveShadow = true; mcBody.castShadow = true;
+  addBox(scene, 0.04, 0.05, mcD - 0.25, 0xffd23f, MC.x0 - 0.03, 0.8, MC.cz, { basic: true, opacity: 0.9 });
+  addBox(scene, mcW + 0.02, 0.05, 0.04, 0x35e7ff, MC.cx, 0.86, MC.z1 + 0.02, { basic: true, opacity: 0.8 });
+  // 완성 접시 트레이 판 (카운터 위 · 통로 쪽 가장자리)
+  const TB = L.trayBoard;
+  addBox(scene, 0.38, 0.035, TB.z1 - TB.z0, 0x2b2318, TB.x, 0.978, (TB.z0 + TB.z1) / 2);
+  addBox(scene, 0.32, 0.012, TB.z1 - TB.z0 - 0.1, 0x4a3a26, TB.x, 0.999, (TB.z0 + TB.z1) / 2, { basic: true, opacity: 0.9 });
+
+  // v5.2: 모니터 2대: 위(작은 z) 민원접수 · 아래(큰 z) 주문 모니터
+  //       — 화면을 홀(동쪽)이 아니라 조리실 안쪽(서쪽 −X)으로 돌려 세운다!
+  //       법선 = (sin ry, 0, cos ry) = (−0.85, 0, +0.52): 주 방향은 서쪽(조리실 입장 가능 구역)이고,
+  //       조리대 앞(화구 옆)에 선 알바생과 따라오는 카메라 쪽(남서)으로 살짝 틀어 정면으로 읽힌다. (글씨 미반전)
+  const MON_RY = -1.02;
+  const monNx = Math.sin(MON_RY), monNz = Math.cos(MON_RY);   // 화면 앞쪽 법선
+  const monSx = -3.44, monSy = 1.50;
+  const monDefs = [
+    { z: L.monComplaintZ, text: '민원접수', sub: 'COMPLAINT', c1: '#ff5ab8', c2: '#ffd1ea', bg: 'rgba(36,8,24,0.95)' },
+    { z: L.monOrderZ, text: '주문 모니터', sub: 'ORDER POS', c1: '#3dffa2', c2: '#d9ffef', bg: 'rgba(6,26,18,0.95)' }
+  ];
+  monDefs.forEach(function (md, i) {
+    // 카운터 위 모니터 받침·기둥·본체(화면 뒤) — 모두 화면과 같은 각도로 안쪽을 향해 틀어 세움
+    addBox(scene, 0.20, 0.05, 0.34, 0x1a2036, monSx - monNx * 0.17, 0.985, md.z - monNz * 0.17, { ry: MON_RY });
+    addBox(scene, 0.11, 0.40, 0.11, 0x101426, monSx - monNx * 0.14, 1.16, md.z - monNz * 0.14, { ry: MON_RY });
+    addBox(scene, 0.66, 0.45, 0.075, 0x101426, monSx - monNx * 0.065, monSy, md.z - monNz * 0.065, { ry: MON_RY });
+    const tex = canvasTexture(512, 320, function (g, Wc, Hc) {
+      g.fillStyle = md.bg; g.fillRect(0, 0, Wc, Hc);
+      g.strokeStyle = md.c1; g.lineWidth = 10; roundRectPath(g, 8, 8, Wc - 16, Hc - 16, 26); g.stroke();
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.shadowColor = md.c1; g.shadowBlur = 26; g.fillStyle = md.c1;
+      g.font = '900 ' + (md.text.length > 4 ? 84 : 118) + 'px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif';
+      g.fillText(md.text, Wc / 2, Hc / 2 - 18);
+      g.shadowBlur = 0; g.fillStyle = md.c2; g.font = '900 34px "Jua", "Noto Sans CJK KR", sans-serif';
+      g.fillText('— ' + md.sub + ' —', Wc / 2, Hc - 48);
+    });
+    const mat = new T.MeshBasicMaterial({ map: tex, transparent: true });
+    // 화면: 본체 앞면보다 살짝 앞(법선 방향)에 두고 ry = MON_RY → 앞면이 조리실 안쪽을 향한다.
+    // 보는 사람이 앞면을 바라보므로 글씨는 정상(미반전).
+    const scr = addPlane(scene, 0.62, 0.42, mat, monSx + monNx * 0.02, monSy, md.z + monNz * 0.02, { ry: MON_RY });
+    W.neonMats.push({ mat: mat, phase: i * 0.8 });
+    if (i === 0) W.tex2d.monComplaint = tex.image; else W.tex2d.monOrder = tex.image;
+    // 탭 히트박스: 조리실 안쪽(서쪽)에서 보이는 모니터 화면 앞 — 가까이서 탭하면 POS 드로어
+    addHitbox(scene, 0.72, 1.15, 0.86, monSx - monNx * 0.2, 1.3, md.z - monNz * 0.2, { kind: 'pos' });
+  });
+  // 조리실 명판 (북쪽 낮은 벽 위 기둥에 세워 남쪽 카메라를 향해)
+  addBox(scene, 0.05, 0.5, 0.05, 0x222a44, -4.92, 1.2, KW.z1 + 0.03);
+  addBox(scene, 0.05, 0.5, 0.05, 0x222a44, -3.92, 1.2, KW.z1 + 0.03);
+  const plateMat = new T.MeshBasicMaterial({ map: textPlateTexture('조리실', '#35e7ff', { w: 384, h: 128, size: 0.5, r: 22 }), transparent: true });
+  addPlane(scene, 1.15, 0.38, plateMat, -4.42, 1.56, KW.z1 + 0.04);
+  W.tex2d.plateKitchen = plateMat.map.image;
+
+  // 22:00 CUT 네온 (야간에만) — L자 벽 위 로비 쪽에 걸린 배너
+  const cutMat = new T.MeshBasicMaterial({ map: textPlateTexture('22:00 CUT · 신분증 검사', '#ff4d5e', { w: 640, h: 128, size: 0.4, r: 26 }), transparent: true });
+  const cutSign = addPlane(scene, 2.3, 0.44, cutMat, -1.5, 2.5, L.lWallZ + 0.08);
+  cutSign.visible = false;
+  W.cutSign = cutSign;
+  W.cutMat = cutMat;
+  W.cutPos = { x: -1.5, y: 2.5, z: L.lWallZ + 0.1 };
+  W.tex2d.cut = cutMat.map.image;
+
+  // 조리대(가스레인지) = 조리 탭 히트박스
+  addHitbox(scene, stW + 0.1, 1.5, stD + 0.1, ST.cx, 0.75, ST.cz, { kind: 'station' });
+  // 모니터 카운터 본체도 조리대 탭 (모니터 위 pos 히트박스가 우선)
+  addHitbox(scene, mcW + 0.06, 1.2, mcD + 0.06, MC.cx, 0.6, MC.cz, { kind: 'station' });
+}
+
+/* ---- 음료 판매대 (도면: 왼쪽 벽, 입구 위 · 2×2 = 4칸) ---- */
+function buildDrinks() {
+  const D = L.drinks;
+  const w = D.x1 - D.x0, d = D.z1 - D.z0;
+  const dBody = addBox(scene, w, 1.05, d, 0x14203c, D.cx, 0.525, D.cz);
+  addBox(scene, w + 0.08, 0.07, d + 0.08, 0x3a5a86, D.cx, 1.085, D.cz);
+  upgradeToStandard(dBody, 'brick', 2, 1, 2.0, 1.0, 0.0, 1.0);
+  addBox(scene, 0.04, 0.045, d - 0.2, 0x35e7ff, D.x1 + 0.03, 0.86, D.cz, { basic: true, opacity: 0.9 });
+  // 2×2 = 4칸 음료 진열함 + 병·캔
+  const binDefs = [[D.x0 + 0.62, D.z0 + 0.55], [D.x0 + 0.62, D.z0 + 1.62], [D.x0 + 1.75, D.z0 + 0.55], [D.x0 + 1.75, D.z0 + 1.62]];
+  const bottleCols = [0xff3b5c, 0x35e7ff, 0xffd23f, 0x3dffa2];
+  binDefs.forEach(function (b, i) {
+    addBox(scene, 0.88, 0.12, 0.88, 0x0d1830, b[0], 1.16, b[1]);
+    addBox(scene, 0.78, 0.03, 0.78, 0x1f3a6a, b[0], 1.225, b[1], { basic: true, opacity: 0.75 });
+    const bc = bottleCols[i];
+    for (let k = 0; k < 6; k++) {
+      addCyl(scene, 0.055, 0.062, 0.22, bc, b[0] - 0.24 + (k % 3) * 0.24, 1.35, b[1] - 0.19 + Math.floor(k / 3) * 0.38, { glow: false });
+      addCyl(scene, 0.03, 0.03, 0.06, 0xfff3b0, b[0] - 0.24 + (k % 3) * 0.24, 1.49, b[1] - 0.19 + Math.floor(k / 3) * 0.38, { basic: true });
+    }
+  });
+  // '음료 판매대' 네온 간판 (남쪽 = 카메라 쪽) + 기둥
+  const signMat = new T.MeshBasicMaterial({ map: neonSignTexture('음료 판매대', '#35e7ff', '#b9f4ff', { size: 0.42, h: 192 }), transparent: true });
+  addBox(scene, 0.05, 0.52, 0.05, 0x222a44, D.cx - 0.85, 1.38, D.z1 - 0.12);
+  addBox(scene, 0.05, 0.52, 0.05, 0x222a44, D.cx + 0.85, 1.38, D.z1 - 0.12);
+  addPlane(scene, 2.2, 0.42, signMat, D.cx, 1.72, D.z1 - 0.04);
+  W.neonMats.push({ mat: signMat, phase: 0.9 });
+  try { W.tex2d.signDrink = signMat.map.image; } catch (e) {}
+}
+
+/* ---- 시간계산 부스 (도면: 입구 바로 오른쪽, 하단 중앙) ---- */
+function buildKiosk() {
+  const Kk = L.kiosk;
+  const w = Kk.x1 - Kk.x0, d = Kk.z1 - Kk.z0;
+  const cz = (Kk.z0 + Kk.z1) / 2;
+  const booth = addBox(scene, w, 1.0, d, 0x1b2250, Kk.cx, 0.5, cz);
+  const btop = addBox(scene, w + 0.08, 0.07, d + 0.08, 0x3b4a8a, Kk.cx, 1.035, cz);
+  upgradeToStandard(booth, 'brick', 2, 1, 2.0, 1.0, 0.0, 1.0);
+  upgradeToStandard(btop, 'brushed', 2, 1, 2.0, 0.5, 0.2, 0.9);
+  addBox(scene, w - 0.3, 0.04, 0.05, 0x35e7ff, Kk.cx, 0.86, Kk.z0 - 0.03, { basic: true, opacity: 0.9 });
+  // 터치 스크린 캔버스 (위쪽+카메라를 향해 기울임)
+  const c = makeCanvas(512, 256);
+  const g = c.getContext('2d');
+  g.fillStyle = '#071226'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#35e7ff'; g.lineWidth = 8; roundRectPath(g, 5, 5, 502, 246, 22); g.stroke();
+  g.fillStyle = '#35e7ff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 64px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif'; g.fillText('시간계산', 256, 56);
+  g.fillStyle = '#ffe14d'; g.font = '900 54px "Jua", "Black Han Sans", sans-serif'; g.fillText('1시간 1,000원', 256, 126);
+  g.fillStyle = '#3dffa2'; roundRectPath(g, 34, 178, 200, 54, 14); g.fill();
+  g.fillStyle = '#04241a'; g.font = '900 32px "Jua", sans-serif'; g.fillText('요금 충전', 134, 207);
+  g.fillStyle = '#ff3ea5'; roundRectPath(g, 278, 178, 200, 54, 14); g.fill();
+  g.fillStyle = '#fff'; g.font = '900 32px "Jua", sans-serif'; g.fillText('카드 결제', 378, 207);
+  const kioskTex = new T.CanvasTexture(c);
+  kioskTex.encoding = T.sRGBEncoding;
+  W.tex2d.kiosk = c;
+  const scrMat = new T.MeshBasicMaterial({ map: kioskTex, transparent: false });
+  const scr = addPlane(scene, 1.52, 0.76, scrMat, Kk.cx, 1.31, cz - 0.12, { rx: -1.02 });
+  // '시간계산' 간판 + 기둥
+  const signMat = new T.MeshBasicMaterial({ map: neonSignTexture('시간계산', '#ffe14d', '#fff3b0', { size: 0.5, h: 192 }), transparent: true });
+  addBox(scene, 0.05, 0.5, 0.05, 0x222a44, Kk.cx - 0.75, 1.55, Kk.z0 + 0.05);
+  addBox(scene, 0.05, 0.5, 0.05, 0x222a44, Kk.cx + 0.75, 1.55, Kk.z0 + 0.05);
+  addPlane(scene, 1.7, 0.42, signMat, Kk.cx, 1.88, Kk.z0 + 0.02);
+  W.neonMats.push({ mat: signMat, phase: 1.7 });
+  try { W.tex2d.kioskSign = signMat.map.image; } catch (e) {}
+  addHitbox(scene, w + 0.2, 1.6, d + 0.15, Kk.cx, 0.8, cz, { kind: 'kiosk' });
+}
+
+/* ---------------------------------------------------------
+   직접 그린 '이마을' 손그림 얼굴 (3D 머리 텍스처 · 신분증 증명사진 ·
+   실제 손님 클로즈업 캔버스 공통 — 로블록스 Man Face 금지)
+   --------------------------------------------------------- */
+function rrPath(g, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, Math.min(Math.abs(w), Math.abs(h)) / 2));
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+function drawBrowLine(g, x1, y1, x2, y2, type, side, s, lw, col) {
+  g.strokeStyle = col || '#241a14'; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  if (type === 'angry') {
+    const bx1 = side < 0 ? x1 : x2, bx2 = side < 0 ? x2 : x1;
+    const by1 = y1 - s * 0.025, by2 = y1 + s * 0.08;
+    g.moveTo(bx1, by1); g.lineTo(bx2, by2);
+  } else if (type === 'raised') {
+    g.moveTo(x1, y1 + (side < 0 ? 0.03 : -0.03) * s);
+    g.quadraticCurveTo((x1 + x2) / 2, y1 - s * 0.055, x2, y2 + (side < 0 ? -0.03 : 0.03) * s);
+  } else if (type === 'sad') {
+    g.moveTo(x1, y1 + (side < 0 ? 0.045 : -0.045) * s); g.lineTo(x2, y2 + (side < 0 ? -0.045 : 0.045) * s);
+  } else if (type === 'sly') {
+    if (side < 0) { g.moveTo(x1, y1 + s * 0.02); g.lineTo(x2, y2 + s * 0.01); }
+    else { g.moveTo(x1, y1 + s * 0.05); g.quadraticCurveTo((x1 + x2) / 2, y1 - s * 0.055, x2, y2 + s * 0.01); }
+  } else {
+    g.moveTo(x1, y1); g.lineTo(x2, y2);
+  }
+  g.stroke();
+}
+function drawHeadFront(g, x, y, s, look, mood, round) {
+  mood = mood || 'normal';
+  look = look || MAEUL;
+  const U = function (u) { return x + u * s; };
+  const V = function (v) { return y + v * s; };
+  const skin = look.skin || MAEUL.skin;
+  const hairHex = look.hairHex || MAEUL.hairHex;
+  g.save();
+  g.fillStyle = skin;
+  if (round) { rrPath(g, x, y, s, s, round); g.fill(); } else { g.fillRect(x, y, s, s); }
+  g.save();
+  if (round) { rrPath(g, x, y, s, s, round); g.clip(); }
+
+  // ---- 앞머리 ----
+  const hs = look.hairStyle || 'bald';
+  if (!look.capHex && hs !== 'bald') {
+    g.fillStyle = hairHex;
+    const top = y - s * 0.03;
+    if (hs === 'short') {
+      rrPath(g, x - s * 0.02, top, s * 1.04, s * 0.25, s * 0.08); g.fill();
+      rrPath(g, x - s * 0.02, y, s * 0.075, s * 0.34, s * 0.03); g.fill();
+      rrPath(g, x + s * 0.945, y, s * 0.075, s * 0.34, s * 0.03); g.fill();
+      g.beginPath(); g.moveTo(U(0.16), V(0.19)); g.lineTo(U(0.27), V(0.29)); g.lineTo(U(0.35), V(0.19)); g.closePath(); g.fill();
+    } else if (hs === 'bowl') {
+      rrPath(g, x - s * 0.03, top, s * 1.06, s * 0.36, s * 0.1); g.fill();
+      rrPath(g, x - s * 0.03, y, s * 0.095, s * 0.56, s * 0.04); g.fill();
+      rrPath(g, x + s * 0.935, y, s * 0.095, s * 0.56, s * 0.04); g.fill();
+    } else if (hs === 'wave') {
+      rrPath(g, x - s * 0.03, top, s * 1.06, s * 0.22, s * 0.1); g.fill();
+      for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(U(0.16 + i * 0.226), V(0.2), s * 0.105, 0, Math.PI * 2); g.fill(); }
+      rrPath(g, x - s * 0.03, y + s * 0.02, s * 0.08, s * 0.42, s * 0.04); g.fill();
+      rrPath(g, x + s * 0.95, y + s * 0.02, s * 0.08, s * 0.42, s * 0.04); g.fill();
+    } else if (hs === 'bob') {
+      rrPath(g, x - s * 0.04, top, s * 1.08, s * 0.28, s * 0.12); g.fill();
+      rrPath(g, x - s * 0.05, y, s * 0.135, s * 0.8, s * 0.05); g.fill();
+      rrPath(g, x + s * 0.915, y, s * 0.135, s * 0.8, s * 0.05); g.fill();
+    }
+  }
+  // ---- 모자 ----
+  if (look.capHex) {
+    g.fillStyle = look.capHex;
+    rrPath(g, x - s * 0.05, y - s * 0.07, s * 1.1, s * 0.3, s * 0.1); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    rrPath(g, x + s * 0.1, y + s * 0.185, s * 0.8, s * 0.08, s * 0.04); g.fill();
+    g.fillStyle = look.capHex;
+    rrPath(g, x + s * 0.11, y + s * 0.165, s * 0.78, s * 0.1, s * 0.05); g.fill();
+    g.beginPath(); g.arc(U(0.5), y - s * 0.055, s * 0.05, 0, Math.PI * 2); g.fill();
+  }
+  // ---- 볼터치 ----
+  g.fillStyle = 'rgba(255,110,130,0.26)';
+  [0.235, 0.765].forEach(function (u) { g.beginPath(); g.ellipse(U(u), V(0.65), s * 0.078, s * 0.044, 0, 0, Math.PI * 2); g.fill(); });
+
+  // ---- 눈썹 (분노 시 V자 찡그림) ----
+  const bt = mood === 'angry' ? 'angry' : (look.brow || 'flat');
+  const lwBrow = Math.max(2, s * (mood === 'angry' ? 0.06 : 0.05));
+  drawBrowLine(g, U(0.2), V(0.355), U(0.44), V(0.355), bt, -1, s, lwBrow, '#241a14');
+  drawBrowLine(g, U(0.56), V(0.355), U(0.8), V(0.355), bt, 1, s, lwBrow, '#241a14');
+
+  // ---- 눈 ----
+  const eyeCol = '#15120f';
+  [-1, 1].forEach(function (side) {
+    const cx = U(0.5 + side * 0.185), cy = V(0.52);
+    g.save(); g.translate(cx, cy);
+    g.fillStyle = eyeCol;
+    if (mood === 'angry') {
+      g.rotate(side * -0.3);
+      g.beginPath(); g.ellipse(0, 0, s * 0.08, s * 0.036, 0, 0, Math.PI * 2); g.fill();
+    } else if (look.eyes === 'sharp') {
+      g.rotate(side * 0.3);
+      g.beginPath(); g.ellipse(0, 0, s * 0.078, s * 0.05, 0, 0, Math.PI * 2); g.fill();
+    } else if (look.eyes === 'droopy') {
+      g.rotate(side * -0.32);
+      g.beginPath(); g.ellipse(0, 0, s * 0.078, s * 0.055, 0, 0, Math.PI * 2); g.fill();
+    } else {
+      g.beginPath(); g.ellipse(0, 0, s * 0.064, s * 0.088, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.88)';
+    g.beginPath(); g.arc(-side * s * 0.02, -s * 0.028, s * 0.021, 0, Math.PI * 2); g.fill();
+    g.restore();
+  });
+  // ---- 코 ----
+  g.strokeStyle = 'rgba(90,50,25,0.62)';
+  g.lineWidth = Math.max(1.5, s * 0.024); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(U(0.49), V(0.57)); g.quadraticCurveTo(U(0.535), V(0.615), U(0.468), V(0.618)); g.stroke();
+
+  // ---- 입 ----
+  if (mood === 'angry') {
+    g.fillStyle = '#4e1014';
+    rrPath(g, U(0.355), V(0.69), s * 0.29, s * 0.175, s * 0.07); g.fill();
+    g.fillStyle = '#ffffff';
+    rrPath(g, U(0.39), V(0.7), s * 0.22, s * 0.04, s * 0.015); g.fill();
+    g.fillStyle = '#d9534f';
+    g.beginPath(); g.ellipse(U(0.5), V(0.825), s * 0.085, s * 0.038, 0, 0, Math.PI * 2); g.fill();
+  } else {
+    const mt = look.mouth || 'smile';
+    if (mt === 'flat') {
+      g.strokeStyle = '#4a2418'; g.lineWidth = Math.max(2, s * 0.038); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(U(0.4), V(0.755)); g.lineTo(U(0.6), V(0.755)); g.stroke();
+    } else if (mt === 'o') {
+      g.fillStyle = '#4a2418';
+      g.beginPath(); g.ellipse(U(0.5), V(0.755), s * 0.048, s * 0.058, 0, 0, Math.PI * 2); g.fill();
+    } else if (mt === 'smirk') {
+      g.strokeStyle = '#4a2418'; g.lineWidth = Math.max(2, s * 0.038); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(U(0.37), V(0.75)); g.quadraticCurveTo(U(0.53), V(0.805), U(0.65), V(0.735)); g.stroke();
+      g.beginPath(); g.moveTo(U(0.63), V(0.725)); g.lineTo(U(0.69), V(0.715)); g.stroke();
+    } else {
+      g.strokeStyle = '#4a2418'; g.lineWidth = Math.max(2, s * 0.038); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(U(0.375), V(0.735)); g.quadraticCurveTo(U(0.5), V(0.81), U(0.625), V(0.735)); g.stroke();
+    }
+  }
+  // ---- 수염 ----
+  if (look.beard === 'mustache') {
+    g.fillStyle = '#2a1a12';
+    g.beginPath(); g.ellipse(U(0.415), V(0.675), s * 0.095, s * 0.034, -0.22, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(U(0.585), V(0.675), s * 0.095, s * 0.034, 0.22, 0, Math.PI * 2); g.fill();
+  } else if (look.beard === 'marker') {
+    // 매직펜으로 삐뚤빼뚤 그린 가짜 수염
+    g.strokeStyle = '#141414'; g.lineWidth = Math.max(1.6, s * 0.026); g.lineCap = 'round';
+    g.beginPath(); g.moveTo(U(0.29), V(0.75)); g.quadraticCurveTo(U(0.5), V(0.95), U(0.71), V(0.75)); g.stroke();
+    const ticks = [[0.33, 0.815, 0.31, 0.855], [0.39, 0.85, 0.38, 0.895], [0.46, 0.875, 0.46, 0.92], [0.53, 0.875, 0.54, 0.92], [0.6, 0.85, 0.62, 0.895], [0.67, 0.815, 0.69, 0.855]];
+    ticks.forEach(function (p) { g.beginPath(); g.moveTo(U(p[0]), V(p[1])); g.lineTo(U(p[2]), V(p[3])); g.stroke(); });
+    g.beginPath(); g.moveTo(U(0.4), V(0.672)); g.lineTo(U(0.47), V(0.688)); g.stroke();
+    g.beginPath(); g.moveTo(U(0.6), V(0.672)); g.lineTo(U(0.53), V(0.688)); g.stroke();
+  }
+  // ---- 점(미인점/볼점) ----
+  if (look.mole && look.mole !== 'none') {
+    const MP = { cheekL: [0.215, 0.665], cheekR: [0.785, 0.665], underL: [0.33, 0.615], underR: [0.67, 0.615], chin: [0.6, 0.775] };
+    const mpos = MP[look.mole];
+    if (mpos) { g.fillStyle = '#1a1410'; g.beginPath(); g.arc(U(mpos[0]), V(mpos[1]), Math.max(1.6, s * 0.024), 0, Math.PI * 2); g.fill(); }
+  }
+  // ---- 안경 ----
+  if (look.glasses === 'black') {
+    g.strokeStyle = '#14141c'; g.lineWidth = Math.max(2.5, s * 0.05); g.lineJoin = 'round';
+    rrPath(g, U(0.155), V(0.405), s * 0.31, s * 0.245, s * 0.05); g.stroke();
+    rrPath(g, U(0.535), V(0.405), s * 0.31, s * 0.245, s * 0.05); g.stroke();
+    g.beginPath(); g.moveTo(U(0.465), V(0.5)); g.lineTo(U(0.535), V(0.5)); g.stroke();
+    g.beginPath(); g.moveTo(U(0.155), V(0.48)); g.lineTo(U(0.015), V(0.45)); g.stroke();
+    g.beginPath(); g.moveTo(U(0.845), V(0.48)); g.lineTo(U(0.985), V(0.45)); g.stroke();
+  } else if (look.glasses === 'gold') {
+    g.strokeStyle = '#a8801c'; g.lineWidth = Math.max(2, s * 0.036);
+    [[0.31, 0.525], [0.69, 0.525]].forEach(function (c) {
+      g.fillStyle = 'rgba(200,235,255,0.2)';
+      g.beginPath(); g.arc(U(c[0]), V(c[1]), s * 0.135, 0, Math.PI * 2); g.fill(); g.stroke();
+    });
+    g.beginPath(); g.moveTo(U(0.445), V(0.505)); g.quadraticCurveTo(U(0.5), V(0.475), U(0.555), V(0.505)); g.stroke();
+    g.beginPath(); g.moveTo(U(0.175), V(0.505)); g.lineTo(U(0.015), V(0.46)); g.stroke();
+    g.beginPath(); g.moveTo(U(0.825), V(0.505)); g.lineTo(U(0.985), V(0.46)); g.stroke();
+  }
+  g.restore();
+  g.restore();
+}
+// 증명사진('id') · 문 앞 실제 손님 클로즈업('live') — 좌우 대조용 인물화
+function drawPortrait(g, w, h, look, mode) {
+  look = look || MAEUL;
+  g.clearRect(0, 0, w, h);
+  if (mode === 'id') {
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#d9ecf8'); bg.addColorStop(1, '#a9c4d9');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.18)';
+    for (let i = 0; i < 6; i++) g.fillRect(0, i * h / 6, w, 2);
+  } else {
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#1b2350'); bg.addColorStop(1, '#0a0d1c');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    const glow = g.createRadialGradient(w * 0.5, h * 0.38, w * 0.05, w * 0.5, h * 0.45, w * 0.85);
+    glow.addColorStop(0, 'rgba(255,62,165,0.35)'); glow.addColorStop(0.5, 'rgba(53,231,255,0.12)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, w, h);
+  }
+  // 어깨 (R6 블록 상의)
+  const shTop = h * 0.8;
+  const shirt = look.shirtHex || MAEUL.shirtHex;
+  g.fillStyle = shirt;
+  rrPath(g, w * 0.1, shTop, w * 0.8, h * 0.24, Math.min(w, h) * 0.09); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.2)';
+  rrPath(g, w * 0.38, shTop, w * 0.24, h * 0.06, 4); g.fill();
+  // 목
+  g.fillStyle = look.skin;
+  g.fillRect(w * 0.42, h * 0.72, w * 0.16, h * 0.1);
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.fillRect(w * 0.42, h * 0.72, w * 0.16, h * 0.028);
+  // 머리 (살짝 둥근 R6 큐브)
+  const s = Math.min(w * 0.74, h * 0.66);
+  const hx = (w - s) / 2, hy = h * 0.085;
+  g.fillStyle = look.skin;
+  rrPath(g, hx - s * 0.075, hy + s * 0.42, s * 0.1, s * 0.18, s * 0.04); g.fill();
+  rrPath(g, hx + s * 0.975, hy + s * 0.42, s * 0.1, s * 0.18, s * 0.04); g.fill();
+  drawHeadFront(g, hx, hy, s, look, 'normal', s * 0.12);
+  g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = Math.max(1.5, s * 0.018);
+  rrPath(g, hx, hy, s, s, s * 0.12); g.stroke();
+  if (mode === 'id') {
+    g.fillStyle = 'rgba(255,255,255,0.07)';
+    for (let yy = 0; yy < h; yy += 6) g.fillRect(0, yy, w, 1);
+  } else {
+    g.strokeStyle = 'rgba(53,231,255,0.55)'; g.lineWidth = 3; rrPath(g, 3, 3, w - 6, h - 6, 14); g.stroke();
+    g.fillStyle = 'rgba(53,231,255,0.10)'; g.fillRect(0, 0, w, h * 0.08);
+    g.fillStyle = 'rgba(53,231,255,0.07)';
+    for (let yy = 0; yy < h; yy += 5) g.fillRect(0, yy, w, 1);
+  }
+}
+function makeFaceTexture(look) {
+  const c = makeCanvas(128, 128);
+  const g = c.getContext('2d');
+  const tex = new T.CanvasTexture(c);
+  try { tex.encoding = T.sRGBEncoding; } catch (e) {}
+  tex.anisotropy = 2;
+  const draw = function (lk, mood) {
+    try {
+      g.clearRect(0, 0, 128, 128);
+      drawHeadFront(g, 0, 0, 128, lk, mood || 'normal', 0);
+      tex.needsUpdate = true;
+    } catch (e) {}
+  };
+  draw(look, 'normal');
+  return { canvas: c, ctx: g, tex: tex, draw: draw, mood: 'normal', look: look };
+}
+function setCharFace(c, mood) {
+  try {
+    const f = c && c.refs && c.refs.face;
+    if (!f || f.mood === mood) return;
+    f.mood = mood;
+    f.draw(f.look, mood);
+  } catch (e) {}
+}
+// v5.1: 모서리가 부드럽게 둥글어진 '공용 라운드 박스' 지오메트리 헬퍼
+//  - BoxGeometry 격자를 모서리 쪽으로 압축한 뒤 내부 박스 + 구면(r)으로 투영 → 꼭짓점·모서리가 모두 둥근 R6 피규어 느낌
+//  - 표면 법선은 둥근 박스의 해석적 법선(SDF gradient) → 베벨/모서리가 매끈하게 빛남
+//  - 같은 치수는 RB_GEO 캐시로 공유(캐릭터 여러 명이 같은 지오메트리 재사용 → 성능 안전)
+const RB_GEO = {};
+function makeRoundedBoxGeometry(w, h, d, r, seg) {
+  r = Math.max(0.002, Math.min(r, Math.min(w, h, d) / 2 - 0.002));
+  const key = [w, h, d, r, seg || 2].map(function (v) { return Math.round(v * 2000); }).join('|');
+  if (RB_GEO[key]) return RB_GEO[key];
+  const n = (seg || 2) + 2;   // seg 2 → 4분할(점 5개), seg 3 → 5분할(점 6개)
+  const geo = new T.BoxGeometry(w, h, d, n, n, n);
+  const pos = geo.attributes.position;
+  const hw = w / 2 - r, hh = h / 2 - r, hd = d / 2 - r;
+  const comp = function (v, half) {
+    const t = Math.min(1, Math.abs(v) / half);
+    const u = 1 - Math.pow(1 - t, 3);   // 모서리(±half) 쪽에 점을 촘촘히
+    return (v < 0 ? -1 : 1) * u * half;
+  };
+  for (let i = 0; i < pos.count; i++) {
+    const x = comp(pos.getX(i), w / 2), y = comp(pos.getY(i), h / 2), z = comp(pos.getZ(i), d / 2);
+    const cx = clamp(x, -hw, hw), cy = clamp(y, -hh, hh), cz = clamp(z, -hd, hd);
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (len > 0.00001) {
+      const k = r / len;
+      pos.setXYZ(i, cx + dx * k, cy + dy * k, cz + dz * k);
+    } else {
+      pos.setXYZ(i, x, y, z);
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  // 해석적 법선으로 덮어써 면 경계(모서리)도 매끈하게
+  if (geo.attributes.normal) {
+    const nor = geo.attributes.normal;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const cx = clamp(x, -hw, hw), cy = clamp(y, -hh, hh), cz = clamp(z, -hd, hd);
+      let dx = x - cx, dy = y - cy, dz = z - cz;
+      let len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (len < 0.00001) {
+        const ex = Math.abs(x) - hw, ey = Math.abs(y) - hh, ez = Math.abs(z) - hd;
+        if (ex >= ey && ex >= ez) { dx = x >= 0 ? 1 : -1; dy = 0; dz = 0; }
+        else if (ey >= ez) { dx = 0; dy = y >= 0 ? 1 : -1; dz = 0; }
+        else { dx = 0; dy = 0; dz = z >= 0 ? 1 : -1; }
+        len = 1;
+      }
+      nor.setXYZ(i, dx / len, dy / len, dz / len);
+    }
+    nor.needsUpdate = true;
+  }
+  RB_GEO[key] = geo;
+  return geo;
+}
+
+// '이마을' R6 6블록 캐릭터 (v5 3D 업그레이드):
+//  - 베벨 둥근 큐브 머리·몸통·모자(챙+윗단추)·2단 신발(갑피+밑창) · 헤드셋(밴드+이어컵+마이크) · 안경테 · 두꺼운 앞치마(목끈·허리끈·주머니·명찰)
+//  - 앞/옆/뒤 면 음영 대비(색 톤 분리 + 조명) · 접촉 그림자 · 손그림 얼굴 텍스처(Man Face 금지)
+function darkenHex(hex, f) {
+  try {
+    const n = parseInt(String(hex).replace('#', ''), 16);
+    let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    r = Math.round(clamp(r * f, 0, 255)); g = Math.round(clamp(g * f, 0, 255)); b = Math.round(clamp(b * f, 0, 255));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  } catch (e) { return hex; }
+}
+function buildChar(look, opts) {
+  opts = opts || {};
+  const U6 = 0.29; // R6 1스터드
+  look = look || MAEUL;
+  const skin = look.skin || MAEUL.skin;
+  const shirtHex = look.shirtHex || MAEUL.shirtHex;
+  const pantsHex = look.pantsHex || MAEUL.pantsHex;
+  const g = new T.Group();
+  const skinMat = lambert(skin);
+  const shirtMat = lambert(shirtHex);
+  const shirtDark = lambert(darkenHex(shirtHex, 0.78));
+  const pantsMat = lambert(pantsHex);
+  const pantsDark = lambert(darkenHex(pantsHex, 0.76));
+  const shoeMat = lambert(0x252840);
+  const soleMat = lambert(0x0c0c14);
+  const darkMetal = lambert(0x1a1e2c);
+
+  // v5.3: 정통 로블록스 R6 기본 바디 — 미세 베벨 직사각형 1개씩(몸통 2×2×1 · 팔/다리 1×2×1 · 머리 소프트 큐브)
+  //        어깨·허리·목 틈 없이 딱 붙는 묵직한 블록 (소매·커프스·손·신발·벨트·카라 등 잔부품 제거)
+  function r6Box(w, h, d, mat, x, y, z, r) {
+    const m = new T.Mesh(makeRoundedBoxGeometry(w, h, d, (r === undefined ? Math.min(w, d) * 0.14 : r), 2), mat);
+    m.position.set(x, y, z);
+    return m;
+  }
+  function limb(w, h, d, mat, px, py, pz) {
+    // 피벗(어깨/골반)에서 아래로 h 만큼 곧게 뻗는 직사각형 R6 팔다리 (틈·겹침 없음)
+    const grp = new T.Group();
+    grp.position.set(px, py, pz);
+    const m = new T.Mesh(makeRoundedBoxGeometry(w, h, d, Math.min(w, d) * 0.14, 2), mat);
+    m.position.y = -h / 2;
+    grp.add(m);
+    g.add(grp);
+    return grp;
+  }
+  const LEG_H = U6 * 2;                       // 0.58
+  const torsoW = U6 * 2, torsoH = U6 * 2, torsoD = U6;   // 2×2×1 스터드
+  const torsoBottom = LEG_H;                  // 0.58
+  const torsoTop = torsoBottom + torsoH;      // 1.16
+  // ---- 다리: 1×2×1 직사각형 2개 — 골반 바로 아래에 딱 붙어(좌우 0.145) 앞뒤로 또박또박 스윙 ----
+  const legLen = torsoBottom;                 // 지면(0)까지 정확히
+  const legPivotY = torsoBottom;
+  const legX = U6 / 2;
+  const legL = limb(U6, legLen, U6, pantsMat, -legX, legPivotY, 0);
+  const legR = limb(U6, legLen, U6, pantsMat, legX, legPivotY, 0);
+  // ---- 몸통: 2×2×1 든든한 사각 블록 (칼라·벨트 없음, 목·어깨·허리 틈 없이 밀착) ----
+  const torso = r6Box(torsoW, torsoH, torsoD, shirtMat, 0, torsoBottom + torsoH / 2, 0, 0.045);
+  g.add(torso);
+  // ---- 팔: 1×2×1 직사각형 2개 — 어깨 양옆에 틈 없이 딱 붙어(0.435) 흔들리는 묵직한 블록 ----
+  const armLen = U6 * 2;
+  const armX = torsoW / 2 + U6 / 2;           // 0.435 = 몸통 옆면 + 팔 반폭 (정확히 맞닿음)
+  const armPivotY = torsoTop;                 // 어깨선 = 팔 상단 (들뜸·꺾임 없음)
+  const armL = limb(U6, armLen, U6, shirtMat, -armX, armPivotY, 0);
+  const armR = limb(U6, armLen, U6, shirtMat, armX, armPivotY, 0);
+  // 쟁반을 들 손 위치 앵커(보이는 손 블록 없음 — 정통 R6)
+  const handR = new T.Group(), handL = new T.Group();
+  handL.position.set(0, -armLen + 0.05, 0); armL.add(handL);
+  handR.position.set(0, -armLen + 0.05, 0); armR.add(handR);
+  // ---- 머리: R6 소프트 큐브(매끈한 모서리) — 어깨선에 틈 없이 바로 얹힘 ----
+  const HEAD = 0.38;
+  const headGrp = new T.Group();
+  headGrp.position.set(0, torsoTop - 0.005, 0);
+  g.add(headGrp);
+  const face = makeFaceTexture(look);
+  const headGeo = makeRoundedBoxGeometry(HEAD, HEAD, HEAD, 0.115, 4);
+  const headMats = [skinMat, skinMat, skinMat, skinMat, new T.MeshLambertMaterial({ map: face.tex }), skinMat];
+  const head = new T.Mesh(headGeo, headMats);
+  head.position.set(0, HEAD / 2, 0);
+  headGrp.add(head);
+  const CP = { px: 0, py: torsoTop - 0.005, pz: 0 }; // 머리 기준 부품(모자·머리카락·안경·헤드셋) 피벗
+
+  // ---- 머리카락 (민머리 기본, 일부만 스타일 변형 — 곡선 베벨) ----
+  const hs = look.hairStyle || 'bald';
+  const hy = HEAD / 2;
+  if (hs !== 'bald') {
+    const hairMat = lambert(look.hairHex || MAEUL.hairHex);
+    const topSlab = new T.Mesh(makeRoundedBoxGeometry(HEAD + 0.035, 0.1, HEAD + 0.035, 0.046, 2), hairMat);
+    topSlab.position.set(0, hy + HEAD / 2 - 0.035, 0); headGrp.add(topSlab);
+    const backSlab = new T.Mesh(makeRoundedBoxGeometry(HEAD + 0.035, hs === 'bob' ? 0.31 : 0.19, 0.08, 0.039, 2), hairMat);
+    backSlab.position.set(0, hy + 0.02, -HEAD / 2); headGrp.add(backSlab);
+    const sideH = hs === 'short' ? 0.13 : hs === 'bowl' ? 0.22 : hs === 'wave' ? 0.17 : 0.3;
+    const sideL = new T.Mesh(makeRoundedBoxGeometry(0.075, sideH, HEAD * 0.72, 0.037, 2), hairMat);
+    sideL.position.set(-HEAD / 2, hy + HEAD / 2 - sideH / 2 - 0.01, -0.02); headGrp.add(sideL);
+    const sideR = new T.Mesh(makeRoundedBoxGeometry(0.075, sideH, HEAD * 0.72, 0.037, 2), hairMat);
+    sideR.position.set(HEAD / 2, hy + HEAD / 2 - sideH / 2 - 0.01, -0.02); headGrp.add(sideR);
+    // 앞머리 (두께감 있는 뱅)
+    const fringe = new T.Mesh(makeRoundedBoxGeometry(HEAD - 0.03, hs === 'bowl' ? 0.1 : 0.065, 0.06, 0.03, 2), hairMat);
+    fringe.position.set(0, hy + HEAD / 2 - (hs === 'bowl' ? 0.075 : 0.055), HEAD / 2 - 0.012); headGrp.add(fringe);
+    if (hs === 'wave') {
+      for (let i = 0; i < 3; i++) {
+        const curl = new T.Mesh(makeRoundedBoxGeometry(0.12, 0.095, 0.09, 0.04, 2), hairMat);
+        curl.position.set(-0.11 + i * 0.11, hy + HEAD / 2 - 0.09, HEAD / 2 - 0.005);
+        headGrp.add(curl);
+      }
+    }
+  }
+  // ---- 모자 (둥근 챙모 + 윗단추 + 앞 로고 패치) ----
+  if (look.capHex) {
+    const capMat = lambert(look.capHex);
+    const capDark = lambert(darkenHex(look.capHex, 0.76));
+    const crown = new T.Mesh(makeRoundedBoxGeometry(HEAD + 0.05, 0.15, HEAD + 0.05, 0.07, 3), capMat);
+    crown.position.set(0, HEAD / 2 + HEAD - 0.08, 0); headGrp.add(crown);
+    const brim = new T.Mesh(makeRoundedBoxGeometry(HEAD - 0.02, 0.045, 0.27, 0.032, 2), capDark);
+    brim.position.set(0, HEAD + 0.045, HEAD / 2 + 0.125); headGrp.add(brim);
+    const btn = new T.Mesh(new T.CylinderGeometry(0.045, 0.05, 0.035, 12), capDark);
+    btn.position.set(0, HEAD + 0.075, 0); headGrp.add(btn);
+    const patch = new T.Mesh(makeRoundedBoxGeometry(0.14, 0.075, 0.03, 0.012, 2), lambert(0xffffff));
+    patch.position.set(0, HEAD * 0.86, HEAD / 2 + 0.02); headGrp.add(patch);
+  }
+  // ---- 안경테 (검정/골드 3D 프레임: 위·아래 테 + 다리) ----
+  if (look.glasses === 'black' || look.glasses === 'gold') {
+    const gc = look.glasses === 'gold' ? lambert(0xffd23f, { emissive: 0x6a4a00, ei: 0.45 }) : lambert(0x15151d);
+    const gz = HEAD / 2 + 0.018, gy = hy + 0.02;
+    [-1, 1].forEach(function (sx) {
+      const lx = sx * 0.095;
+      const top = new T.Mesh(makeRoundedBoxGeometry(0.135, 0.024, 0.03, 0.011, 2), gc); top.position.set(lx, gy + 0.048, gz); headGrp.add(top);
+      const bot = new T.Mesh(makeRoundedBoxGeometry(0.135, 0.024, 0.03, 0.011, 2), gc); bot.position.set(lx, gy - 0.048, gz); headGrp.add(bot);
+      const ol = new T.Mesh(makeRoundedBoxGeometry(0.024, 0.12, 0.03, 0.011, 2), gc); ol.position.set(lx - sx * 0.062, gy, gz); headGrp.add(ol);
+      const orr = new T.Mesh(makeRoundedBoxGeometry(0.024, 0.12, 0.03, 0.011, 2), gc); orr.position.set(lx + sx * 0.062, gy, gz); headGrp.add(orr);
+      const temple = new T.Mesh(makeRoundedBoxGeometry(0.022, 0.032, 0.34, 0.011, 2), gc); temple.position.set(sx * (HEAD / 2 + 0.004), gy + 0.028, 0.02); headGrp.add(temple);
+    });
+    const bridge = new T.Mesh(makeRoundedBoxGeometry(0.06, 0.024, 0.03, 0.011, 2), gc); bridge.position.set(0, gy + 0.012, gz); headGrp.add(bridge);
+  }
+  // ---- 헤드셋 (알바·직원: 머리 위 밴드 + 좌우 이어컵 + LED + 마이크 붐) ----
+  if (opts.headset || opts.alba) {
+    const accentHex = (opts.apronHex !== undefined) ? opts.apronHex : 0x18c6d9;
+    const accentMat = lambert(accentHex, { emissive: accentHex, ei: 0.45 });
+    const band = new T.Mesh(makeRoundedBoxGeometry(HEAD + 0.05, 0.06, 0.14, 0.028, 2), darkMetal);
+    band.position.set(0, HEAD + 0.03, -0.02); headGrp.add(band);
+    [-1, 1].forEach(function (sx) {
+      const cup = new T.Mesh(makeRoundedBoxGeometry(0.075, 0.16, 0.16, 0.042, 2), darkMetal);
+      cup.position.set(sx * (HEAD / 2 + 0.028), hy + 0.015, 0); headGrp.add(cup);
+      const led = new T.Mesh(makeRoundedBoxGeometry(0.022, 0.07, 0.07, 0.011, 2), accentMat);
+      led.position.set(sx * (HEAD / 2 + 0.072), hy + 0.015, 0); headGrp.add(led);
+    });
+    const boom = new T.Mesh(makeRoundedBoxGeometry(0.2, 0.03, 0.03, 0.015, 2), darkMetal);
+    boom.position.set(0.125, hy - 0.09, HEAD / 2 - 0.02); boom.rotation.z = 0.28; boom.rotation.y = -0.35; headGrp.add(boom);
+    const mic = new T.Mesh(new T.IcosahedronGeometry(0.042, 0), accentMat);
+    mic.position.set(0.05, hy - 0.125, HEAD / 2 + 0.02); headGrp.add(mic);
+  }
+  // ---- 유니폼 앞치마 + 명찰 (알바: 청록 / 직원: 역할별 색) ----
+  const apronHex = (opts.apronHex !== undefined) ? opts.apronHex : (opts.alba ? 0x18c6d9 : null);
+  let badgeCanvas = null;
+  if (apronHex !== null && apronHex !== undefined) {
+    const apronMat = lambert(apronHex);
+    const apronDark = lambert(darkenHex('#' + ('000000' + apronHex.toString(16)).slice(-6), 0.7));
+    const apron = new T.Mesh(makeRoundedBoxGeometry(U6 * 1.6, U6 * 1.55, 0.042, 0.03, 2), apronMat);
+    apron.position.set(0, LEG_H + U6 * 0.92, U6 / 2 + 0.022); g.add(apron);
+    const apronBand = new T.Mesh(makeRoundedBoxGeometry(U6 * 1.6, 0.07, 0.05, 0.032, 2), apronDark);
+    apronBand.position.set(0, LEG_H + U6 * 1.62, U6 / 2 + 0.022); g.add(apronBand);
+    const pocket = new T.Mesh(makeRoundedBoxGeometry(U6 * 0.72, U6 * 0.34, 0.022, 0.011, 2), apronDark);
+    pocket.position.set(0, LEG_H + U6 * 0.52, U6 / 2 + 0.046); g.add(pocket);
+    [-1, 1].forEach(function (sx) { // 목끈
+      const strap = new T.Mesh(makeRoundedBoxGeometry(0.045, 0.24, 0.03, 0.015, 2), apronDark);
+      strap.position.set(sx * 0.15, torsoTop - 0.1, torsoD / 2 + 0.012); g.add(strap);
+    });
+    const waist = new T.Mesh(makeRoundedBoxGeometry(torsoW + 0.03, 0.05, torsoD + 0.03, 0.026, 2), apronDark);
+    waist.position.set(0, LEG_H + U6 * 1.62, 0); g.add(waist);
+    const badgeText = opts.badgeText || '알바';
+    const bc = makeCanvas(192, 72);
+    const bg = bc.getContext('2d');
+    bg.fillStyle = '#fff3b0'; roundRectPath(bg, 2, 2, 188, 68, 14); bg.fill();
+    bg.fillStyle = '#5a2c00'; bg.font = '900 ' + (badgeText.length > 3 ? 34 : 42) + 'px "Jua", "Noto Sans CJK KR", sans-serif'; bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.fillText(badgeText, 96, 38);
+    badgeCanvas = bc;
+    const badgeTex = new T.CanvasTexture(bc);
+    badgeTex.encoding = T.sRGBEncoding;
+    const badge = new T.Mesh(new T.PlaneGeometry(0.24, 0.09), new T.MeshBasicMaterial({ map: badgeTex, transparent: true }));
+    badge.position.set(0, LEG_H + U6 * 1.25, U6 / 2 + 0.046); g.add(badge);
+  }
+
+  // 부드러운 접촉 그림자(Blob shadow) + 소프트 섀도 캐스터
+  try {
+    const blob = new T.Mesh(new T.CircleGeometry(0.46, 22), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.36, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.018;
+    blob.renderOrder = 1;
+    blob.userData.noShadow = true;
+    g.add(blob);
+    g.traverse(function (m) {
+      if (m.isMesh && m !== blob) m.castShadow = true;
+    });
+  } catch (e) {}
+
+  g.scale.setScalar(opts.scale || 1.0);
+  g.userData.refs = { legL: legL, legR: legR, armL: armL, armR: armR, headGrp: headGrp, torso: torso, face: face, baseArmL: -0.06, baseArmR: 0.06, handR: handR, handL: handL, badgeCanvas: badgeCanvas, apronHex: apronHex };
+  g.userData.look = look;
+  return g;
+}
+
+/* ---- v5: 손에 드는 서빙 쟁반(3D) — 캐릭터 refs.handR에 부착, 들고 있으면 쟁반 위에 완성 접시 ---- */
+function attachTray(group) {
+  const refs = group && group.userData ? group.userData.refs : null;
+  if (!refs || !refs.handR || refs.carryTray) return;
+  const tray = new T.Group();
+  tray.position.set(0, -0.03, 0.03);
+  tray.visible = false;
+  const board = new T.Mesh(makeRoundedBoxGeometry(0.56, 0.035, 0.4, 0.015, 2), lambert(0x6b5233));
+  tray.add(board);
+  const rim = new T.Mesh(makeRoundedBoxGeometry(0.6, 0.02, 0.44, 0.01, 2), lambert(0x3a2a18));
+  rim.position.y = -0.018; tray.add(rim);
+  const anchor = new T.Group(); anchor.position.set(0, 0.03, 0);
+  tray.add(anchor);
+  refs.handR.add(tray);
+  refs.carryTray = tray; refs.carryDishAnchor = anchor; refs.carryDish = null; refs.carryKey = '';
+  try { tray.traverse(function (m) { if (m.isMesh) m.userData.noShadow = true; }); } catch (e) {}
+}
+function syncTray(who) {
+  const refs = who && who.refs;
+  if (!refs || !refs.carryTray) return;
+  const o = who.carry;
+  const key = o && o.item ? (o.id + '|' + o.item.id) : '';
+  if (refs.carryKey === key) return;
+  refs.carryKey = key;
+  refs.carryTray.visible = !!o;
+  if (refs.carryDish) { try { refs.carryDishAnchor.remove(refs.carryDish); } catch (e) {} refs.carryDish = null; }
+  if (o && o.item) {
+    try { const d = makeDishMesh(o.item); d.scale.setScalar(0.95); refs.carryDishAnchor.add(d); refs.carryDish = d; } catch (e) {}
+  }
+}
+
+/* ---- v4: 모니터 텍스처 4종 공유 + 공유 베이직 머티리얼 ---- */
+const BMAT = {};
+function sharedBasic(key, color, opts) { if (!BMAT[key]) BMAT[key] = basic(color, opts); return BMAT[key]; }
+const MON_TEX = [], MON_MAT = [];
+function monTex(i) { i = ((i % 4) + 4) % 4; if (!MON_TEX[i]) MON_TEX[i] = monitorTexture(i); return MON_TEX[i]; }
+function monMat(i) { i = ((i % 4) + 4) % 4; if (!MON_MAT[i]) MON_MAT[i] = new T.MeshBasicMaterial({ map: monTex(i) }); return MON_MAT[i]; }
+
+/* v4: 20석 — 5석씩 4줄(1~5, 6~10, 11~15, 16~20).
+   반복 부품은 공유 지오메트리+인스턴싱(InstancedMesh)으로 최소 드로우콜/메모리 */
+function buildSeat(id) {
+  const sp = seatPosOf(id);
+  const row = sp.row, col = sp.col;
+  const x = L.colX[col];
+  const z = L.rowZ[row];
+  const side = sp.zone === 'L' ? -1 : 1;  // 왼쪽 존 = 핑크 포인트 / 오른쪽 존 = 시안 포인트
+  const accHex = side < 0 ? 0xff3ea5 : 0x35e7ff;
+  const seat = {
+    id, row, col, zone: sp.zone, x, z, side,
+    sx: x, sz: z + L.serveOff,
+    state: 'empty', customer: null, order: null, eatT: 0, dirtyGrp: null, hit: null, complaint: null
+  };
+  const dz = z + L.deskOff;
+  const mDeskBody = sharedMat('deskBody', 0x120f2c);
+  const mDeskTop = sharedMat('deskTop', 0x221d4a);
+  const mAccent = side < 0 ? sharedBasic('accPink', 0xff3ea5) : sharedBasic('accCyan', 0x35e7ff);
+  const accKey = side < 0 ? 'accPinkStrip' : 'accCyanStrip';
+  const mChairSeat = sharedMat('chairSeat', 0x1e1938);
+  const mChairBack = sharedMat('chairBack', 0x191532);
+  const mChairDark = sharedMat('chairDark', 0x121219);
+
+  // ---- 책상 + RGB 스트립 (인스턴스) ----
+  instAdd('deskBody', sharedGeo('box', 1.8, 0.68, 0.8), mDeskBody, x, 0.34, dz);
+  instAdd('deskTop', sharedGeo('box', 1.86, 0.06, 0.9), mDeskTop, x, 0.71, dz);
+  instAdd(accKey, sharedGeo('box', 1.8, 0.05, 0.04), mAccent, x, 0.665, dz + 0.42);
+  instAdd('monStand', sharedGeo('box', 0.1, 0.32, 0.06), mDeskBody, x, 0.86, dz - 0.28);
+  instAdd('monBase', sharedGeo('box', 0.4, 0.04, 0.24), mDeskBody, x, 0.745, dz - 0.26);
+  instAdd('keyboard', sharedGeo('box', 0.54, 0.035, 0.2), mDeskBody, x, 0.757, dz + 0.2);
+  instAdd('mousepad', sharedGeo('box', 0.3, 0.02, 0.26), sharedMat('pad', 0x151a30), x + 0.48, 0.75, dz + 0.2);
+  instAdd('mouse', sharedGeo('box', 0.085, 0.035, 0.13), sharedMat('mouse', 0x22233a), x + 0.48, 0.775, dz + 0.2);
+  instAdd('tower', sharedGeo('box', 0.26, 0.5, 0.42), sharedMat('tower', 0x14141f), x + 0.66, 1.0, dz - 0.1);
+  // 공유 RGB 머티리얼(무지개 사이클)
+  if (!MAT.rgbTower) {
+    MAT.rgbTower = new T.MeshLambertMaterial({ color: 0x111119 });
+    MAT.rgbTower.emissive = new T.Color(0x35e7ff);
+    W.rgbMats.push({ mat: MAT.rgbTower, phase: 0.1, speed: 0.07 });
+    MAT.rgbKey = new T.MeshLambertMaterial({ color: 0x111119 });
+    MAT.rgbKey.emissive = new T.Color(0xff3ea5);
+    W.rgbMats.push({ mat: MAT.rgbKey, phase: 0.55, speed: 0.09 });
+  }
+  instAdd('towerRgb', sharedGeo('box', 0.02, 0.34, 0.05), MAT.rgbTower, x + 0.525, 1.02, dz - 0.18);
+  instAdd('towerRgb', sharedGeo('box', 0.02, 0.34, 0.05), MAT.rgbTower, x + 0.525, 1.02, dz - 0.02);
+  instAdd('keyRgb', sharedGeo('box', 0.5, 0.02, 0.03), MAT.rgbKey, x, 0.745, dz + 0.11);
+  // ---- 게이밍 의자 (인스턴스) ----
+  instAdd('chairBase', sharedGeo('cyl', 0.3, 0.32, 0.05), mChairDark, x, 0.05, z);
+  instAdd('chairCol', sharedGeo('cyl', 0.045, 0.05, 0.38), mChairDark, x, 0.26, z);
+  instAdd('chairSeat', sharedGeo('box', 0.54, 0.11, 0.54), mChairSeat, x, 0.47, z);
+  instAdd('chairBack', sharedGeo('box', 0.54, 0.78, 0.11), mChairBack, x, 0.92, z + 0.25);
+  instAdd('chairHead', sharedGeo('box', 0.4, 0.2, 0.1), mChairBack, x, 1.38, z + 0.25);
+  instAdd('chairArm', sharedGeo('box', 0.08, 0.045, 0.42), mChairSeat, x - 0.32, 0.68, z);
+  instAdd('chairArm', sharedGeo('box', 0.08, 0.045, 0.42), mChairSeat, x + 0.32, 0.68, z);
+  instAdd(accKey, sharedGeo('box', 0.03, 0.5, 0.04), mAccent, x - 0.27, 0.92, z + 0.315);
+  instAdd(accKey, sharedGeo('box', 0.03, 0.5, 0.04), mAccent, x + 0.27, 0.92, z + 0.315);
+
+  // ---- 모니터 (개별: 화면 2장은 공유 지오메트리/머티리얼) ----
+  const mon = new T.Group();
+  mon.position.set(x, 1.15, dz - 0.3);
+  mon.rotation.x = -0.16;
+  scene.add(mon);
+  addBox(mon, 0.96, 0.46, 0.05, 0x090a14, 0, 0, -0.035);
+  const texAi = (id + row) % 4, texBi = (id + row + 2) % 4;
+  const scrL = new T.Mesh(sharedGeo('plane', 0.43, 0.36), monMat(texAi));
+  scrL.position.set(-0.215, 0, 0.02); scrL.rotation.y = 0.22; mon.add(scrL);
+  const scrR = new T.Mesh(sharedGeo('plane', 0.43, 0.36), monMat(texBi));
+  scrR.position.set(0.215, 0, 0.02); scrR.rotation.y = -0.22; mon.add(scrR);
+  const monGlowMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, blending: T.AdditiveBlending, depthWrite: false });
+  const monGlow = new T.Mesh(sharedGeo('plane', 1.15, 0.62), monGlowMat);
+  monGlow.position.set(0, 0, 0.03); mon.add(monGlow);
+  seat.monGlowMat = monGlowMat;
+  seat.texA = monTex(texAi).image; seat.texB = monTex(texBi).image;
+
+  // ---- 좌석 번호 네온 플레이트 (책상 앞면, 카메라 쪽) ----
+  const numTex = textPlateTexture(String(id), side < 0 ? '#ff5ab8' : '#4feaff', { w: 192, h: 192, size: 0.62, r: 34 });
+  seat.numTex = numTex.image;
+  const numMat = new T.MeshBasicMaterial({ map: numTex, transparent: true });
+  addPlane(scene, 0.38, 0.38, numMat, x, 0.42, dz + 0.407);
+  W.neonMats.push({ mat: numMat, phase: id * 0.7 });
+
+  // ---- 청소용 더러운 컵/그릇 (기본 숨김) ----
+  const dirty = new T.Group(); scene.add(dirty);
+  addCyl(dirty, 0.06, 0.05, 0.16, 0xf5f5f5, x + 0.52, 0.82, dz + 0.06);
+  addCyl(dirty, 0.062, 0.062, 0.045, 0xff4d5e, x + 0.52, 0.9, dz + 0.06, { basic: true });
+  addCyl(dirty, 0.14, 0.11, 0.09, 0xe8e2d4, x - 0.44, 0.78, dz + 0.12);
+  addCyl(dirty, 0.115, 0.115, 0.02, 0x8a5a30, x - 0.44, 0.82, dz + 0.12);
+  addBox(dirty, 0.24, 0.015, 0.17, 0xd9c9a3, x + 0.12, 0.755, dz + 0.26);
+  {
+    const ball = new T.Mesh(new T.IcosahedronGeometry(0.06, 0), lambert(0xf2f2f2));
+    ball.position.set(x + 0.3, 0.8, dz + 0.3); dirty.add(ball);
+  }
+  dirty.visible = false;
+  seat.dirtyGrp = dirty;
+
+  // 탭 히트박스 (책상 + 의자)
+  seat.hit = addHitbox(scene, 1.84, 1.62, 1.9, x, 0.8, z - 0.55, { kind: 'seat', seatId: id });
+  W.seats.push(seat);
+  return seat;
+}
+
+function makeDishMesh(item) {
+  const g = new T.Group();
+  const cat = item ? item.cat : 'soup';
+  if (cat === 'drink') {
+    if (item.can) {
+      addCyl(g, 0.07, 0.07, 0.2, item.color, 0, 0.1, 0);
+      addCyl(g, 0.075, 0.075, 0.02, 0xd0d0d0, 0, 0.21, 0);
+    } else {
+      addCyl(g, 0.075, 0.058, 0.22, 0xe8f0f8, 0, 0.11, 0, { opacity: 0.85 });
+      addCyl(g, 0.062, 0.05, 0.15, item.color, 0, 0.1, 0);
+      addCyl(g, 0.08, 0.08, 0.03, 0xf0f0f0, 0, 0.235, 0);
+      addBox(g, 0.02, 0.18, 0.02, 0xffffff, 0.03, 0.3, 0, { rz: 0.2 });
+    }
+  } else if (cat === 'side' && item.mini === 'sotteok') {
+    addCyl(g, 0.13, 0.11, 0.03, 0xf2f2f2, 0, 0.02, 0);
+    addBox(g, 0.03, 0.03, 0.34, 0xd9b27a, 0, 0.08, 0);
+    addCyl(g, 0.05, 0.05, 0.09, 0xd98a3a, 0, 0.1, -0.07);
+    addCyl(g, 0.05, 0.05, 0.1, 0xc9402a, 0, 0.1, 0.06);
+    addBox(g, 0.065, 0.02, 0.28, 0xb3202a, 0, 0.155, 0);
+  } else {
+    const bowlCol = (cat === 'stir') ? 0x2a2118 : 0xf2f2f2;
+    addCyl(g, 0.145, 0.105, 0.1, bowlCol, 0, 0.05, 0);
+    addCyl(g, 0.125, 0.125, 0.025, item.color, 0, 0.105, 0);
+    if (cat === 'soup') addCyl(g, 0.05, 0.05, 0.018, 0xffe14d, 0.02, 0.124, 0.01);
+    if (cat === 'side') { addBox(g, 0.09, 0.045, 0.07, 0xc9752a, -0.04, 0.125, 0.02); addBox(g, 0.06, 0.02, 0.05, 0xfff2b0, 0.05, 0.125, -0.03); }
+    addBox(g, 0.02, 0.2, 0.02, 0xd9b27a, 0.08, 0.17, 0.04, { rz: -0.5 });
+    addBox(g, 0.02, 0.2, 0.02, 0xd9b27a, 0.1, 0.17, 0.04, { rz: -0.42 });
+  }
+  return g;
+}
+
+// 알바생 — 이마을 R6 감성(노란-탠 민머리 + 손그림 얼굴) + 청록 앞치마/명찰
+const albaLook = { skin: '#F2C98A', hairHex: '#16161e', hairName: '민머리', hairStyle: 'bald', capHex: null, capName: null, glasses: 'none', beard: 'none', mole: 'none', eyes: 'round', brow: 'sly', mouth: 'smile', shirtHex: '#1C1F26', pantsHex: '#2563C9' };
+const alba = {
+  x: L.albaStart.x, z: L.albaStart.z, yaw: Math.PI, speed: 3.55,
+  plan: [], path: [], actT: 0, act: null, carry: null, walkT: 0, moving: false,
+  group: null, refs: null, calmSeatId: null, surpriseT: 0
+};
+const albaGroup = buildChar(albaLook, { alba: true, pants: 0x28305a, headset: true, apronHex: 0x18c6d9, badgeText: '알바' });
+attachTray(albaGroup);
+albaGroup.position.set(alba.x, 0, alba.z);
+albaGroup.rotation.y = alba.yaw;
+scene.add(albaGroup);
+alba.group = albaGroup;
+alba.refs = albaGroup.userData.refs;
+
+/* =========================================================
+   길찾기 (그리드 A* + 직선 스무딩)
+   ========================================================= */
+const GRID = { cell: 0.3, minX: -5.6, minZ: -9.5, cols: 39, rows: 70 };
+function cellCenter(c, r) { return { x: GRID.minX + (c + 0.5) * GRID.cell, z: GRID.minZ + (r + 0.5) * GRID.cell }; }
+function cellOf(x, z) {
+  return {
+    c: clamp(Math.floor((x - GRID.minX) / GRID.cell), 0, GRID.cols - 1),
+    r: clamp(Math.floor((z - GRID.minZ) / GRID.cell), 0, GRID.rows - 1)
+  };
+}
+// v5.3: 직원·손님 길찾기용 — COLLIDERS 기준 NPC_R 여유 반경 확보 (가구에 몸이 파고들지 않음)
+function navWalkable(x, z) { return circleFree(x, z, NPC_R); }
+function nearestWalkableCell(x, z) {
+  let { c, r } = cellOf(x, z);
+  if (navWalkable(cellCenter(c, r).x, cellCenter(c, r).z)) return { c, r };
+  let best = null, bd = 1e9;
+  for (let dc = -6; dc <= 6; dc++) for (let dr = -6; dr <= 6; dr++) {
+    const nc = c + dc, nr = r + dr;
+    if (nc < 0 || nr < 0 || nc >= GRID.cols || nr >= GRID.rows) continue;
+    const p = cellCenter(nc, nr);
+    if (!navWalkable(p.x, p.z)) continue;
+    const d = dist2(p.x, p.z, x, z);
+    if (d < bd) { bd = d; best = { c: nc, r: nr }; }
+  }
+  return best || { c, r };
+}
+function lineWalkable(ax, az, bx, bz) {
+  const d = dist2(ax, az, bx, bz);
+  const steps = Math.max(1, Math.ceil(d / 0.12));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    if (!navWalkable(x, z)) {
+      // 목적지 자체가 통로 밖 좌석/살짝 가장자리면 마지막 0.35는 허용
+      if (i === steps && dist2(x, z, bx, bz) < 0.01) return true;
+      return false;
+    }
+  }
+  return true;
+}
+function findPath(fx, fz, tx, tz) {
+  // 목표가 비워크면 가장 가까운 워크 셀
+  if (!navWalkable(tx, tz)) {
+    const nw = nearestWalkableCell(tx, tz); const p = cellCenter(nw.c, nw.r); tx = p.x; tz = p.z;
+  }
+  const s0 = nearestWalkableCell(fx, fz);
+  const g0 = nearestWalkableCell(tx, tz);
+  const W_ = GRID.cols;
+  const key = (c, r) => r * W_ + c;
+  const heap = [];
+  function hpush(node) {
+    heap.push(node); let i = heap.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; const t = heap[p]; heap[p] = heap[i]; heap[i] = t; i = p; }
+  }
+  function hpop() {
+    const top = heap[0]; const last = heap.pop();
+    if (heap.length) {
+      heap[0] = last; let i = 0;
+      for (;;) {
+        let l = i * 2 + 1, r = l + 1, m = i;
+        if (l < heap.length && heap[l].f < heap[m].f) m = l;
+        if (r < heap.length && heap[r].f < heap[m].f) m = r;
+        if (m === i) break;
+        const t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m;
+      }
+    }
+    return top;
+  }
+  const came = new Map();
+  const gScore = new Map();
+  const closed = new Set();
+  const sk = key(s0.c, s0.r);
+  gScore.set(sk, 0);
+  hpush({ c: s0.c, r: s0.r, g: 0, f: dist2(cellCenter(s0.c, s0.r).x, cellCenter(s0.c, s0.r).z, tx, tz) });
+  let found = false, guard = 0;
+  const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+  while (heap.length && guard++ < 20000) {
+    const cur = hpop();
+    const k = key(cur.c, cur.r);
+    if (closed.has(k)) continue;
+    closed.add(k);
+    if (cur.c === g0.c && cur.r === g0.r) { found = true; break; }
+    for (let di = 0; di < dirs.length; di++) {
+      const d = dirs[di];
+      const nc = cur.c + d[0], nr = cur.r + d[1];
+      if (nc < 0 || nr < 0 || nc >= W_ || nr >= GRID.rows) continue;
+      const np = cellCenter(nc, nr);
+      if (!navWalkable(np.x, np.z)) continue;
+      if (d[2] > 1) {
+        const p1 = cellCenter(cur.c + d[0], cur.r), p2 = cellCenter(cur.c, cur.r + d[1]);
+        if (!navWalkable(p1.x, p1.z) || !navWalkable(p2.x, p2.z)) continue;
+      }
+      const nk = key(nc, nr);
+      if (closed.has(nk)) continue;
+      const ng = cur.g + d[2] * GRID.cell;
+      if (gScore.has(nk) && ng >= gScore.get(nk) - 1e-6) continue;
+      gScore.set(nk, ng);
+      came.set(nk, k);
+      hpush({ c: nc, r: nr, g: ng, f: ng + dist2(np.x, np.z, tx, tz) * 1.05 });
+    }
+  }
+  const pts = [];
+  if (!found) {
+    pts.push({ x: tx, z: tz });
+  } else {
+    let ck = key(g0.c, g0.r);
+    let c = g0.c, r = g0.r;
+    while (!(c === s0.c && r === s0.r)) {
+      const p = cellCenter(c, r);
+      pts.push({ x: p.x, z: p.z });
+      const pk = came.get(ck);
+      if (pk === undefined) break;
+      c = pk % W_; r = Math.floor(pk / W_); ck = pk;
+    }
+    pts.reverse();
+    pts.push({ x: tx, z: tz });
+  }
+  // 직선 스무딩
+  const full = [{ x: fx, z: fz }].concat(pts);
+  const out = [];
+  let i = 0;
+  while (i < full.length - 1) {
+    let j = full.length - 1;
+    for (; j > i + 1; j--) {
+      if (lineWalkable(full[i].x, full[i].z, full[j].x, full[j].z)) break;
+    }
+    out.push(full[j]);
+    i = j;
+  }
+  return out;
+}
+
+/* =========================================================
+   알바생 이동/행동 컨트롤러
+   ========================================================= */
+function albaCancel() {
+  alba.plan = [];
+  alba.idx = 0;
+  alba.path = [];
+  alba.actT = 0;
+  alba.actStep = null;
+}
+function albaPlan(steps) {
+  // steps: [{x, z, act, data, dur}]
+  const s0 = steps[0];
+  alba.plan = steps;
+  alba.idx = 0;
+  alba.actT = 0;
+  alba.actStep = null;
+  alba.calmSeatId = null;
+  for (let i = 0; i < steps.length; i++) steps[i]._done = false;
+  alba.path = findPath(alba.x, alba.z, s0.x, s0.z);
+  alba.arrived = false;
+  cam.manual = false;
+  // 이동 명령 피드백 리플(시안 링)
+  if (typeof spawnRipple === 'function') spawnRipple(s0.x, s0.z, true);
+}
+function albaAngleTo(x, z) { return Math.atan2(x - alba.x, z - alba.z); }
+function angleLerp(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * clamp(t, 0, 1);
+}
+function updateAlba(dt) {
+  const refs = alba.refs;
+  if (alba.plan.length === 0) {
+    // 대기 모션
+    alba.moving = false;
+    if (alba.surpriseT > 0) {
+      // v5: 띵동! 주문/민원 알림에 알바가 깜짝 놀라는 모션
+      alba.surpriseT = Math.max(0, alba.surpriseT - dt);
+      const j = Math.sin(clamp(alba.surpriseT / 0.45, 0, 1) * Math.PI);
+      alba.group.position.set(alba.x, j * 0.12, alba.z);
+      refs.armL.rotation.x = -j * 2.3; refs.armR.rotation.x = -j * 2.3;
+      refs.armL.rotation.z = -j * 0.4; refs.armR.rotation.z = j * 0.4;
+      refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+      alba.group.rotation.y = angleLerp(alba.group.rotation.y, alba.yaw, dt * 8);
+      return;
+    }
+    refs.armL.rotation.z = lerp(refs.armL.rotation.z || 0, 0, dt * 10);
+    refs.armR.rotation.z = lerp(refs.armR.rotation.z || 0, 0, dt * 10);
+    alba.walkT += dt * 2;
+    const bob = Math.sin(alba.walkT) * 0.012;
+    alba.group.position.set(alba.x, bob, alba.z);
+    refs.legL.rotation.x = lerp(refs.legL.rotation.x, 0, dt * 10);
+    refs.legR.rotation.x = lerp(refs.legR.rotation.x, 0, dt * 10);
+    refs.armL.rotation.x = lerp(refs.armL.rotation.x, -0.05, dt * 10);
+    refs.armR.rotation.x = lerp(refs.armR.rotation.x, alba.carry ? -2.35 : 0.05, dt * 10);
+    alba.group.rotation.y = angleLerp(alba.group.rotation.y, alba.yaw, dt * 8);
+    return;
+  }
+  const step = alba.plan[alba.idx];
+  if (!step) { albaCancel(); return; }
+
+  if (alba.actT > 0) {
+    alba.actT -= dt;
+    // 행동 중 모션 (팔 들기/숙이기 · 청소 쓱쓱 · 민원 조치)
+    alba.moving = false;
+    const t = Math.sin(clamp(1 - alba.actT / 0.35, 0, 1) * Math.PI);
+    const actName = alba.actStep ? alba.actStep.act : '';
+    if (actName === 'clean') {
+      refs.armR.rotation.x = -1.1 - t * 0.3; refs.armR.rotation.z = Math.sin(t * Math.PI * 5) * 0.45;
+      refs.armL.rotation.x = -0.55; refs.armL.rotation.z = -0.2;
+      alba.group.position.set(alba.x, t * 0.02, alba.z);
+    } else if (actName === 'resolveComplaint') {
+      refs.armR.rotation.x = -1.5 - Math.sin(t * Math.PI * 2) * 0.4; refs.armL.rotation.x = -0.6 - t * 0.4;
+      refs.armR.rotation.z = 0; refs.armL.rotation.z = 0;
+      alba.group.position.set(alba.x, t * 0.03, alba.z);
+    } else if (actName === 'startCook') {
+      refs.armR.rotation.x = -1.25 + Math.sin(alba.actT * 18) * 0.25; refs.armL.rotation.x = -1.0 - Math.sin(alba.actT * 18) * 0.15;
+      alba.group.position.set(alba.x, t * 0.02, alba.z);
+    } else {
+      refs.armR.rotation.x = -0.05 - t * 1.8;
+      refs.armL.rotation.x = -0.05 - t * 0.6;
+      alba.group.position.set(alba.x, t * 0.03, alba.z);
+    }
+    if (alba.actT <= 0) {
+      alba.actT = 0;
+      alba.actStep = null;
+      advanceAlbaStep();
+    }
+    return;
+  }
+
+  // 아직 행동 전: 경로 따라 이동
+  if (step.act && !step._done && alba.path.length === 0) {
+    // 도착 → 행동 실행
+    step._done = true;
+    alba.actStep = step;
+    alba.yaw = Math.atan2(step.x - alba.x, step.z - alba.z);
+    alba.actT = step.dur || 0.3;
+    runAlbaAction(step);
+    return;
+  }
+  if (alba.path.length === 0) {
+    advanceAlbaStep();
+    return;
+  }
+  const wp = alba.path[0];
+  const dx = wp.x - alba.x, dz = wp.z - alba.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.045) {
+    alba.path.shift();
+    return;
+  }
+  const stepLen = Math.min(d, alba.speed * dt);
+  alba.x += (dx / d) * stepLen;
+  alba.z += (dz / d) * stepLen;
+  alba.yaw = Math.atan2(dx, dz);
+  alba.group.rotation.y = angleLerp(alba.group.rotation.y, alba.yaw, dt * 14);
+  alba.moving = true;
+  alba.walkT += dt * 11;
+  const sw = Math.sin(alba.walkT);
+  refs.legL.rotation.x = sw * 0.72;
+  refs.legR.rotation.x = -sw * 0.72;
+  if (alba.carry) {
+    refs.armR.rotation.x = -2.35; // 접시 들기
+    refs.armL.rotation.x = -sw * 0.45;
+  } else {
+    refs.armL.rotation.x = -sw * 0.66;
+    refs.armR.rotation.x = sw * 0.66;
+  }
+  alba.group.position.set(alba.x, Math.abs(Math.sin(alba.walkT)) * 0.045, alba.z);
+  // 발소리
+  if (sw > 0.96 || sw < -0.96) {
+    if (!alba._stepSndAt || performance.now() - alba._stepSndAt > 260) {
+      alba._stepSndAt = performance.now();
+      Sound.step();
+    }
+  }
+}
+function advanceAlbaStep() {
+  alba.idx++;
+  alba.actStep = null;
+  if (alba.idx >= alba.plan.length) {
+    alba.plan = [];
+    alba.idx = 0;
+    alba.path = [];
+    return;
+  }
+  const nx = alba.plan[alba.idx];
+  alba.path = findPath(alba.x, alba.z, nx.x, nx.z);
+}
+
+/* =========================================================
+   3D → 2D 버블 / 플로팅 텍스트 / 토스트
+   ========================================================= */
+const bubbleRoot = $('bubbles');
+const bubbles = new Map();
+const _pv = new T.Vector3();
+
+function setBubble(id, opts) {
+  if (!opts) {
+    const b = bubbles.get(id);
+    if (b) { b.el.remove(); bubbles.delete(id); }
+    return;
+  }
+  let b = bubbles.get(id);
+  if (!b) {
+    const el = document.createElement('div');
+    el.className = 'bubble';
+    el.addEventListener('pointerdown', function (e) {
+      e.stopPropagation(); e.preventDefault();
+      const cur = bubbles.get(id);
+      if (cur && cur.onTap) cur.onTap(e);
+    });
+    bubbleRoot.appendChild(el);
+    b = { el, html: null, cls: null, ringEl: null, barEl: null, ringPct: -1, ringCol: null, deepPct: -1, onTap: null, pos: { x: 0, y: 0, z: 0 }, dotsOn: -1, p: 0, bw: 60, bh: 76 };
+    bubbles.set(id, b);
+  }
+  b.p = opts.p || 0;
+  if (b.html !== opts.html) {
+    b.el.innerHTML = opts.html;
+    b.html = opts.html;
+    b.ringEl = b.el.querySelector('.b-ring');
+    b.barEl = b.el.querySelector('.b-bar i');
+    b.urgentEl = b.el.querySelector('.b-ring');
+    b.ringPct = -1; b.barPct = -1; b.dotsOn = -1;
+    if (opts.html.indexOf('b-ring') >= 0) { b.bw = 56; b.bh = 86; }
+    else if (opts.html.indexOf('b-chip') >= 0) { b.bw = 86; b.bh = 34; }
+    else if (opts.html.indexOf('b-float') >= 0) { b.bw = 46; b.bh = 78; }
+    else { b.bw = 70; b.bh = 36; }
+  }
+  if (opts.pulse !== undefined && b.urgentEl) {
+    const cls2 = opts.pulse ? 'urgent' : '';
+    if (b.pulseCls !== cls2) {
+      b.pulseCls = cls2;
+      b.urgentEl.classList.toggle('urgent', !!opts.pulse);
+    }
+  }
+  const newCls = 'bubble' + (opts.cls ? ' ' + opts.cls : '') + (opts.onTap ? ' tap' : '');
+  if (b.cls !== newCls) { b.el.className = newCls; b.cls = newCls; }
+  b.onTap = opts.onTap || null;
+  if (opts.ring !== undefined && b.ringEl) {
+    const pct = Math.round(clamp(opts.ring, 0, 1) * 100);
+    if (b.ringPct !== pct) { b.ringPct = pct; b.ringEl.style.setProperty('--p', (pct / 100).toFixed(2)); }
+    if (opts.ringColor && b.ringCol !== opts.ringColor) { b.ringCol = opts.ringColor; b.ringEl.style.setProperty('--c', opts.ringColor); }
+  }
+  if (opts.bar !== undefined && b.barEl) {
+    const pct = Math.round(clamp(opts.bar, 0, 1) * 100);
+    if (b.barPct !== pct) { b.barPct = pct; b.barEl.style.width = pct + '%'; }
+  }
+  if (opts.dots !== undefined) {
+    if (b.dotsOn !== opts.dots) {
+      b.dotsOn = opts.dots;
+      const dots = b.el.querySelectorAll('.b-dots i');
+      dots.forEach((d, i) => d.classList.toggle('on', i < opts.dots));
+    }
+  }
+  b.pos.x = opts.pos[0]; b.pos.y = opts.pos[1]; b.pos.z = opts.pos[2];
+}
+
+function updateBubblePositions() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const list = [];
+  bubbles.forEach((b) => { list.push(b); });
+  // v4: 20석 대응 — 우선순위(긴급/검사/서빙) 높은 버블부터 배치, 겹치면 낮은 쪽 숨김
+  list.sort(function (a, b) { return (b.p || 0) - (a.p || 0); });
+  const placed = [];
+  let shown = 0;
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    const pr = projectWorldToScreen(b.pos.x, b.pos.y, b.pos.z);
+    const x = pr.x, y = pr.y;
+    let hide = !pr.ok || x < -90 || x > w + 90 || y < -90 || y > h + 100;
+    if (!hide) {
+      const bw = b.bw || 60, bh = b.bh || 76;
+      const x0 = x - bw / 2, x1 = x + bw / 2, y0 = y - bh, y1 = y;
+      for (let k = 0; k < placed.length; k++) {
+        const q = placed[k];
+        if (x0 < q.x1 - 4 && x1 > q.x0 + 4 && y0 < q.y1 - 4 && y1 > q.y0 + 4) { hide = true; break; }
+      }
+      if (!hide) placed.push({ x0: x0, x1: x1, y0: y0, y1: y1 });
+    }
+    if (hide) {
+      if (b.el.style.visibility !== 'hidden') b.el.style.visibility = 'hidden';
+      continue;
+    }
+    shown++;
+    if (b.el.style.visibility === 'hidden') b.el.style.visibility = 'visible';
+    b.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-100%)';
+    b.el.style.zIndex = String(R2D.active ? Math.round(y) : Math.round(900 - _pv.z * 400));
+  }
+  const crowded = shown > 12;
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    const low = (b.p || 0) <= 40;
+    const op = (crowded && low) ? '0.62' : '';
+    if (b.el.style.opacity !== op) b.el.style.opacity = op;
+  }
+}
+
+const floatList = [];
+const floatLayer = document.createElement('div');
+floatLayer.id = 'floats';
+document.getElementById('stage').appendChild(floatLayer);
+function spawnFloat(text, worldPos, color, dur) {
+  const el = document.createElement('div');
+  el.className = 'float-text';
+  el.textContent = text;
+  if (color) el.style.color = color;
+  floatLayer.appendChild(el);
+  floatList.push({ el, x: worldPos[0], y: worldPos[1], z: worldPos[2], t: 0, dur: dur || 1.0 });
+  if (floatList.length > 24) { const old = floatList.shift(); old.el.remove(); }
+}
+function updateFloats(dt) {
+  const w = window.innerWidth, h = window.innerHeight;
+  for (let i = floatList.length - 1; i >= 0; i--) {
+    const f = floatList[i];
+    f.t += dt;
+    if (f.t >= f.dur) { f.el.remove(); floatList.splice(i, 1); continue; }
+    const pr = projectWorldToScreen(f.x, f.y + f.t * 0.9, f.z);
+    const sx = pr.x, sy = pr.y;
+    f.el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-50%) scale(' + (1 + Math.min(0.25, f.t * 0.5)).toFixed(2) + ')';
+    f.el.style.opacity = String(clamp(1.35 - f.t / f.dur, 0, 1));
+  }
+}
+
+const toastRoot = $('toasts');
+function toast(text, kind, dur) {
+  while (toastRoot.children.length >= 3) toastRoot.firstChild.remove();
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.textContent = text;
+  toastRoot.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 300);
+  }, dur || 1500);
+}
+const flashEls = { red: $('flash-red'), green: $('flash-green'), gold: $('flash-gold') };
+const flashTimers = {};
+function flash(color, strength) {
+  const el = flashEls[color];
+  if (!el) return;
+  el.style.opacity = String(strength === undefined ? 0.9 : strength);
+  clearTimeout(flashTimers[color]);
+  flashTimers[color] = setTimeout(() => { el.style.opacity = '0'; }, 140);
+}
+function shakeStage() {
+  const st = $('stage');
+  st.classList.remove('shake');
+  void st.offsetWidth;
+  st.classList.add('shake');
+  setTimeout(() => st.classList.remove('shake'), 360);
+}
+
+/* =========================================================
+   프로시저럴 노이즈 텍스처 · 노멀맵 · 소프트 섀도 · 파티클
+   (완전 오프라인 · 결정론적 시드 · 128~256px 캔버스)
+   ========================================================= */
+const _procCache = {};
+function hash2(ix, iy, seed) {
+  let h = (ix | 0) * 374761393 + (iy | 0) * 668265263 + (seed | 0) * 1442695041;
+  h = (h ^ (h >>> 13)) * 1274126177;
+  h = h ^ (h >>> 16);
+  return ((h >>> 0) % 10000) / 10000;
+}
+function vnoise(x, y, seed, period) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const P = Math.max(1, period | 0);
+  const w = function (v) { return ((v % P) + P) % P; };
+  const a = hash2(w(ix), w(iy), seed), b = hash2(w(ix + 1), w(iy), seed), c = hash2(w(ix), w(iy + 1), seed), d = hash2(w(ix + 1), w(iy + 1), seed);
+  return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+}
+function fbm(x, y, seed, oct, period) {
+  let amp = 0.5, f = 1, sum = 0, norm = 0;
+  for (let i = 0; i < (oct || 3); i++) {
+    sum += vnoise(x * f, y * f, seed + i * 17, period * f) * amp;
+    norm += amp; amp *= 0.5; f *= 2;
+  }
+  return sum / norm;
+}
+function procHeightCanvas(kind, size, seed) {
+  const c = makeCanvas(size, size);
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size;
+      let h = 0.5;
+      if (kind === 'tile') {
+        const gx = (u * 4) % 1, gy = (v * 4) % 1;
+        const edge = Math.min(gx, 1 - gx, gy, 1 - gy);
+        const groove = edge < 0.04 ? 0 : 1;
+        const n = fbm(u * 8, v * 8, seed, 3, 8);
+        const grain = hash2(x, y, seed + 9) * 0.06;
+        h = groove * (0.66 + n * 0.3) + (1 - groove) * 0.06 + grain;
+      } else if (kind === 'brick') {
+        const rows = 8;
+        const yy = v * rows;
+        const ri = Math.floor(yy);
+        const fx = (u * 4 + (ri % 2 ? 0.5 : 0)) % 1;
+        const fy = yy - ri;
+        const mortar = (fx < 0.05 || fy < 0.09) ? 0 : 1;
+        const n = fbm(u * 8, v * 8, seed, 3, 8);
+        h = mortar * (0.58 + n * 0.36) + (1 - mortar) * (0.04 + n * 0.05);
+      } else if (kind === 'brushed') {
+        const streak = fbm(u * 4, v * 32, seed, 2, 8);
+        const grain = hash2(x, y, seed + 3) * 0.22;
+        h = streak * 0.78 + grain * 0.22;
+      } else {
+        h = fbm(u * 8, v * 8, seed, 4, 8);
+      }
+      const c8 = Math.max(0, Math.min(255, Math.round(h * 255)));
+      const o = (y * size + x) * 4;
+      img.data[o] = c8; img.data[o + 1] = c8; img.data[o + 2] = c8; img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+function heightToNormalCanvas(hc, strength) {
+  const w = hc.width, h = hc.height;
+  const src = hc.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = makeCanvas(w, h);
+  const g = out.getContext('2d');
+  const img = g.createImageData(w, h);
+  const H = function (x, y) { return src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255; };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (H(x + 1, y) - H(x - 1, y)) * strength;
+      const dy = (H(x, y + 1) - H(x, y - 1)) * strength;
+      let nx = -dx, ny = -dy, nz = 1;
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+      const o = (y * w + x) * 4;
+      img.data[o] = Math.round((nx * 0.5 + 0.5) * 255);
+      img.data[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      img.data[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return out;
+}
+function procTextureSet(kind, size, rx, ry, strength) {
+  const key = kind + '_' + size + '_' + rx + '_' + ry + '_' + strength;
+  if (_procCache[key]) return _procCache[key];
+  // v3: GPU 렌더러가 없으면(2D 폴백/NO_THREE) 노멀맵·러프니스는 아무도 못 보므로 비싼 픽셀 루프를 생략
+  if (!renderer) {
+    const dummyA = new T.CanvasTexture(makeCanvas(2, 2));
+    const dummyB = new T.CanvasTexture(makeCanvas(2, 2));
+    const dt = { normal: dummyA, rough: dummyB, height: null };
+    _procCache[key] = dt;
+    return dt;
+  }
+  const seed = kind === 'tile' ? 11 : kind === 'brick' ? 23 : kind === 'brushed' ? 37 : 51;
+  const hc = procHeightCanvas(kind, size, seed);
+  const nc = heightToNormalCanvas(hc, strength || 2.2);
+  const ntex = new T.CanvasTexture(nc);
+  ntex.wrapS = ntex.wrapT = T.RepeatWrapping;
+  ntex.repeat.set(rx, ry);
+  ntex.anisotropy = 4;
+  const rtex = new T.CanvasTexture(hc);
+  rtex.wrapS = rtex.wrapT = T.RepeatWrapping;
+  rtex.repeat.set(rx, ry);
+  rtex.anisotropy = 4;
+  const t = { normal: ntex, rough: rtex, height: hc };
+  _procCache[key] = t;
+  return t;
+}
+// 기존 Lambert 메시를 노멀맵+러프니스 적용 Standard 메시로 업그레이드
+function upgradeToStandard(mesh, kind, rx, ry, strength, rough, metal, normalScale) {
+  try {
+    if (!mesh || !mesh.material) return mesh;
+    const col = mesh.material.color ? mesh.material.color.getHex() : 0xffffff;
+    const mat = new T.MeshStandardMaterial({
+      color: col,
+      roughness: rough === undefined ? 0.78 : rough,
+      metalness: metal === undefined ? 0.08 : metal
+    });
+    const pt = procTextureSet(kind, 256, rx || 1, ry || 1, strength || 2.2);
+    mat.normalMap = pt.normal;
+    const ns = normalScale || 1;
+    mat.normalScale = new T.Vector2(ns, ns);
+    mat.roughnessMap = pt.rough;
+    mesh.material = mat;
+  } catch (e) {}
+  return mesh;
+}
+
+function setupShadows() {
+  if (!renderer || !renderer.shadowMap) return;
+  try {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap || T.PCFShadowMap || 1;
+    renderer.shadowMap.needsUpdate = true;
+  } catch (e) { return; }
+  try {
+    dirLight.castShadow = true;
+    if (dirLight.shadow) {
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      const sc = dirLight.shadow.camera;
+      sc.left = -13; sc.right = 13; sc.top = 14; sc.bottom = -14; sc.near = 1; sc.far = 46;
+      sc.updateProjectionMatrix();
+      dirLight.shadow.bias = -0.0008;
+      dirLight.shadow.normalBias = 0.035;
+    }
+  } catch (e) {}
+  try {
+    scene.traverse(function (o) {
+      if (!o.isMesh) return;
+      if (o.userData && o.userData.interact) return;
+      if (o.userData && o.userData.noShadow) return;
+      const m = o.material;
+      if (!m) return;
+      if (m.visible === false) return;
+      if (m.transparent && (m.opacity === undefined || m.opacity < 0.55)) return;
+      o.castShadow = true;
+    });
+  } catch (e) {}
+}
+
+/* ---------------------------------------------------------
+   파티클 풀 (스팀 퍼프 · 기포 · 황금 스파클 · 면/부스러기)
+   --------------------------------------------------------- */
+function softDiscTexture(size, kind) {
+  const c = makeCanvas(size, size);
+  const g = c.getContext('2d');
+  const cx = size / 2, cy = size / 2, r = size * 0.46;
+  if (kind === 'spark') {
+    g.translate(cx, cy);
+    const grd = g.createRadialGradient(0, 0, 0, 0, 0, r);
+    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.3, 'rgba(255,240,170,0.9)'); grd.addColorStop(1, 'rgba(255,220,100,0)');
+    g.fillStyle = grd;
+    g.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; const rr2 = i % 2 ? r * 0.3 : r; g.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); }
+    g.closePath(); g.fill();
+    g.beginPath(); g.arc(0, 0, r * 0.32, 0, Math.PI * 2); g.fill();
+  } else if (kind === 'bit') {
+    g.fillStyle = '#ffffff';
+    rrPath(g, size * 0.2, size * 0.32, size * 0.6, size * 0.36, size * 0.16); g.fill();
+  } else {
+    const grd = g.createRadialGradient(cx, cy, r * 0.05, cx, cy, r);
+    grd.addColorStop(0, 'rgba(255,255,255,0.95)'); grd.addColorStop(0.45, 'rgba(255,255,255,0.5)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    if (kind === 'bubble') { g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = size * 0.07; g.beginPath(); g.arc(cx, cy, r * 0.7, 0, Math.PI * 2); g.stroke(); }
+  }
+  const t = new T.CanvasTexture(c);
+  t.encoding = T.sRGBEncoding;
+  return t;
+}
+function makeParticlePool(max, tex, additive) {
+  const geo = new T.BufferGeometry();
+  const pos = new Float32Array(max * 3);
+  const psize = new Float32Array(max);
+  const palpha = new Float32Array(max);
+  const pcolor = new Float32Array(max * 3);
+  for (let i = 0; i < max; i++) { pos[i * 3 + 1] = -50; pcolor[i * 3] = 1; pcolor[i * 3 + 1] = 1; pcolor[i * 3 + 2] = 1; }
+  geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+  geo.setAttribute('psize', new T.BufferAttribute(psize, 1));
+  geo.setAttribute('palpha', new T.BufferAttribute(palpha, 1));
+  geo.setAttribute('pcolor', new T.BufferAttribute(pcolor, 3));
+  const mat = new T.ShaderMaterial({
+    uniforms: { map: { value: tex }, uScale: { value: 2000.0 } },
+    vertexShader: [
+      'uniform float uScale;',
+      'attribute float psize;',
+      'attribute float palpha;',
+      'attribute vec3 pcolor;',
+      'varying float vAlpha;',
+      'varying vec3 vColor;',
+      'void main() {',
+      '  vAlpha = palpha; vColor = pcolor;',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  gl_PointSize = clamp(psize * uScale / max(0.5, -mv.z), 1.0, 180.0);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D map;',
+      'varying float vAlpha;',
+      'varying vec3 vColor;',
+      'void main() {',
+      '  vec4 t = texture2D(map, gl_PointCoord);',
+      '  float a = t.a * vAlpha;',
+      '  if (a < 0.01) discard;',
+      '  gl_FragColor = vec4(vColor * t.rgb, a);',
+      '}'
+    ].join('\n'),
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: additive ? T.AdditiveBlending : T.NormalBlending
+  });
+  const pts = new T.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 5;
+  scene.add(pts);
+  const list = [];
+  for (let i = 0; i < max; i++) list.push({ life: 0, max: 1, x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, size: 10, grow: 0, drag: 0, grav: 0, r: 1, g: 1, b: 1, a: 1, sway: 0, phase: 0, alpha: 0 });
+  const pool = { max: max, list: list, cursor: 0, geo: geo, pos: pos, psize: psize, palpha: palpha, pcolor: pcolor, pts: pts };
+  pool.spawn = function (o) {
+    let idx = -1;
+    for (let k = 0; k < max; k++) {
+      const i = (pool.cursor + k) % max;
+      if (list[i].life <= 0) { idx = i; pool.cursor = (i + 1) % max; break; }
+    }
+    if (idx < 0) { idx = pool.cursor; pool.cursor = (idx + 1) % max; }
+    const p = list[idx];
+    p.life = o.life || 0.8; p.max = p.life;
+    p.x = o.x || 0; p.y = o.y || 0; p.z = o.z || 0;
+    p.vx = o.vx || 0; p.vy = o.vy || 0; p.vz = o.vz || 0;
+    p.size = o.size || 12; p.grow = o.grow || 0;
+    p.drag = o.drag === undefined ? 0 : o.drag;
+    p.grav = o.grav === undefined ? 0 : o.grav;
+    p.r = o.r === undefined ? 1 : o.r; p.g = o.g === undefined ? 1 : o.g; p.b = o.b === undefined ? 1 : o.b;
+    p.a = o.a === undefined ? 1 : o.a;
+    p.sway = o.sway || 0; p.phase = Math.random() * 6.28;
+    return p;
+  };
+  pool.update = function (dt, t) {
+    for (let i = 0; i < max; i++) {
+      const p = list[i];
+      if (p.life > 0) {
+        p.life -= dt;
+        p.vy += p.grav * dt;
+        if (p.drag) { const d = Math.max(0, 1 - p.drag * dt); p.vx *= d; p.vy *= d; p.vz *= d; }
+        p.x += p.vx * dt + (p.sway ? Math.sin(t * 3 + p.phase) * p.sway * dt : 0);
+        p.y += p.vy * dt; p.z += p.vz * dt;
+        p.size += p.grow * dt;
+        const k = Math.max(0, p.life / p.max);
+        const fin = Math.min(1, (p.max - p.life) / 0.09);
+        p.alpha = p.a * fin * Math.min(1, k * 2.4);
+      } else p.alpha = 0;
+      pos[i * 3] = p.x; pos[i * 3 + 1] = p.life > 0 ? p.y : -50; pos[i * 3 + 2] = p.z;
+      psize[i] = p.size; palpha[i] = p.alpha;
+      pcolor[i * 3] = p.r; pcolor[i * 3 + 1] = p.g; pcolor[i * 3 + 2] = p.b;
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.psize.needsUpdate = true;
+    geo.attributes.palpha.needsUpdate = true;
+    geo.attributes.pcolor.needsUpdate = true;
+  };
+  return pool;
+}
+let PuffPool = null, BubblePool = null, SparkPool = null, BitPool = null;
+/* v3: iOS WebGL1 등에서 파티클 ShaderMaterial(attribute psize / gl_PointSize)이
+   컴파일 실패하면 3D 파티클만 끄고 게임은 계속 (2D 폴백은 list를 그대로 그림) */
+function particleShaderOK() {
+  try {
+    if (!renderer || typeof renderer.getContext !== 'function') return false;
+    const gl = renderer.getContext();
+    if (!gl || !gl.createShader) return false;
+    const prec = 'precision highp float;\n';
+    const vs = prec + 'uniform mat4 modelViewMatrix;\nuniform mat4 projectionMatrix;\nattribute vec3 position;\nuniform float uScale;\nattribute float psize;\nattribute float palpha;\nattribute vec3 pcolor;\nvarying float vAlpha;\nvarying vec3 vColor;\nvoid main(){ vAlpha=palpha; vColor=pcolor; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=clamp(psize*uScale/max(0.5,-mv.z),1.0,180.0); gl_Position=projectionMatrix*mv; }';
+    const fs = prec + 'uniform sampler2D map;\nvarying float vAlpha;\nvarying vec3 vColor;\nvoid main(){ vec4 t=texture2D(map,gl_PointCoord); float a=t.a*vAlpha; if(a<0.01) discard; gl_FragColor=vec4(vColor*t.rgb,a); }';
+    const s1 = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(s1, vs); gl.compileShader(s1);
+    const ok1 = gl.getShaderParameter(s1, gl.COMPILE_STATUS); gl.deleteShader(s1);
+    const s2 = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(s2, fs); gl.compileShader(s2);
+    const ok2 = gl.getShaderParameter(s2, gl.COMPILE_STATUS); gl.deleteShader(s2);
+    return !!(ok1 && ok2);
+  } catch (e) { return false; }
+}
+const PARTICLES_3D_OK = !renderer ? true : particleShaderOK();
+try {
+  PuffPool = makeParticlePool(80, softDiscTexture(64, 'puff'), false);
+  BubblePool = makeParticlePool(48, softDiscTexture(64, 'bubble'), false);
+  SparkPool = makeParticlePool(56, softDiscTexture(64, 'spark'), true);
+  BitPool = makeParticlePool(64, softDiscTexture(32, 'bit'), false);
+  if (renderer && !PARTICLES_3D_OK) {
+    [PuffPool, BubblePool, SparkPool, BitPool].forEach(function (p) { try { if (p && p.pts) p.pts.visible = false; } catch (e) {} });
+  }
+} catch (e) { /* 파티클 불가 환경은 조용히 생략 */ }
+
+// 파티클 크기는 월드 단위(≈미터)로 지정 — 화면 픽셀 크기는 셰이더가 자동 스케일
+function emitSteamPuff(x, y, z, strong) {
+  if (!PuffPool) return;
+  PuffPool.spawn({
+    x: x + rnd(-0.1, 0.1), y: y + rnd(-0.02, 0.05), z: z + rnd(-0.1, 0.1),
+    vx: rnd(-0.05, 0.05), vy: rnd(0.32, 0.55), vz: rnd(-0.05, 0.05),
+    size: rnd(0.3, 0.46), grow: rnd(0.34, 0.62), life: rnd(0.7, 1.15),
+    r: 1, g: 0.95, b: 0.86, a: strong ? 0.5 : 0.38, sway: 0.06
+  });
+}
+function emitBoilBubble(x, y, z) {
+  if (!BubblePool) return;
+  BubblePool.spawn({
+    x: x + rnd(-0.12, 0.12), y: y + rnd(-0.02, 0.04), z: z + rnd(-0.1, 0.1),
+    vx: rnd(-0.04, 0.04), vy: rnd(0.22, 0.42), vz: rnd(-0.04, 0.04),
+    size: rnd(0.09, 0.16), grow: rnd(0.06, 0.16), life: rnd(0.35, 0.6),
+    r: 1, g: 0.98, b: 0.9, a: 0.9
+  });
+}
+function emitSparkBurst(x, y, z, n) {
+  if (!SparkPool) return;
+  n = n || 18;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd(-0.2, 0.2);
+    const sp = rnd(0.4, 1.1);
+    SparkPool.spawn({
+      x: x + rnd(-0.1, 0.1), y: y + rnd(-0.05, 0.1), z: z + rnd(-0.1, 0.1),
+      vx: Math.cos(a) * sp * 0.6, vy: rnd(0.5, 1.3), vz: Math.sin(a) * sp * 0.4,
+      size: rnd(0.4, 0.7), grow: -0.3, life: rnd(0.6, 1.05), grav: -0.9, drag: 0.8,
+      r: 1, g: 0.92, b: 0.5, a: 1
+    });
+  }
+}
+function emitFoodBits(x, y, z, itemId) {
+  if (!BitPool) return;
+  const cols = itemId === 'jjap' ? [[0.32, 0.18, 0.08], [0.45, 0.28, 0.12], [0.9, 0.8, 0.5]]
+    : itemId === 'chicken' ? [[0.95, 0.78, 0.35], [0.75, 0.3, 0.22], [1, 1, 1]]
+      : [[1, 0.86, 0.3], [1, 0.62, 0.25], [1, 0.95, 0.85]];
+  const n = 2;
+  for (let i = 0; i < n; i++) {
+    const c = pick(cols);
+    BitPool.spawn({
+      x: x + rnd(-0.08, 0.08), y: y + rnd(0, 0.08), z: z + rnd(-0.08, 0.08),
+      vx: rnd(-0.22, 0.22), vy: rnd(0.45, 0.95), vz: rnd(-0.14, 0.14),
+      size: rnd(0.19, 0.32), grow: -0.06, life: rnd(0.45, 0.72), grav: -1.9,
+      r: c[0], g: c[1], b: c[2], a: 1
+    });
+  }
+}
+function updateParticles(dt) {
+  const t = S.tNow || 0;
+  try {
+    let uScale = 2000;
+    try {
+      if (renderer && renderer.domElement) uScale = renderer.domElement.height / (2 * Math.tan(camera.fov * DEG / 2));
+    } catch (e) {}
+    const pools = [PuffPool, BubblePool, SparkPool, BitPool];
+    for (let i = 0; i < pools.length; i++) {
+      const pl = pools[i];
+      if (!pl) continue;
+      if (pl.pts && pl.pts.material && pl.pts.material.uniforms && pl.pts.material.uniforms.uScale) pl.pts.material.uniforms.uScale.value = uScale;
+      pl.update(dt, t);
+    }
+  } catch (e) {}
+}
+
+/* =========================================================
+   게임 상태
+   ========================================================= */
+const S = {
+  mode: 'title',       // title | playing | settle
+  modal: null,         // null | 'id' | 'settle'
+  day: 1,
+  cfg: dayConfig(1),
+  time: 0,
+  mental: 3, mentalMax: 3,
+  tips: 0, combo: 0, maxCombo: 0,
+  stats: null,
+  orderSeq: 0, guestSeq: 0, custSeq: 0,
+  guestTimer: 0, angryTimer: 0,
+  orders: [],
+  guests: [],
+  leavers: [],
+  angries: 0,
+  calmSeatId: null,
+  idGuest: null, idTimer: 0, idMax: 0, idTimedOut: false,
+  endReason: '',
+  result: null,
+  tNow: 0,
+  night: false, tenPMDone: false, bannerT: 0,
+  idContext: 'door',
+  // ---- v5 ----
+  wallet: 0, hired: {}, pcBoost: false,
+  staff: [], complaints: [], complainSeq: 0, posNewT: 0
+};
+function freshStats() {
+  return { served: 0, tips: 0, comboBonus: 0, cookBonus: 0, perfectCooks: 0, idChecks: 0, idCorrect: 0, idWrong: 0, wrongPass: 0, calmed: 0, calmMissed: 0, cleaned: 0, orderLost: 0, guests: 0,
+    nightPass: 0, nightCut: 0, checkMissed: 0, nightBonus: 0, pcRev: 0, seatSec: 0, extraOrders: 0, leftEarly: 0,
+    complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0 };
+}
+
+/* =========================================================
+   월드 초기화 & 리셋
+   ========================================================= */
+try { buildRoom(); } catch (e) { bootErrors.push('room:' + e.message); }
+try { buildKitchen(); } catch (e) { bootErrors.push('kitchen:' + e.message); }
+try { buildDrinks(); } catch (e) { bootErrors.push('drinks:' + e.message); }
+try { buildKiosk(); } catch (e) { bootErrors.push('kiosk:' + e.message); }
+try { for (let i = 1; i <= SEAT_TOTAL; i++) buildSeat(i); } catch (e) { bootErrors.push('seats:' + e.message); }
+try { flushInstances(); } catch (e) { bootErrors.push('inst:' + e.message); }
+try { setupShadows(); } catch (e) { bootErrors.push('shadow:' + e.message); }
+
+function clearAllEntities() {
+  // v5: 고용 직원 캐릭터·이름표 제거 + 민원 초기화
+  (S.staff || []).forEach(function (st) {
+    try { if (st.tagMesh) scene.remove(st.tagMesh); if (st.group) scene.remove(st.group); } catch (e) {}
+  });
+  S.staff = [];
+  S.complaints = [];
+  // 좌석 손님 제거
+  S.seats = W.seats;
+  W.seats.forEach((seat) => {
+    if (seat.customer) {
+      scene.remove(seat.customer.group);
+      seat.customer = null;
+    }
+    seat.state = 'empty';
+    seat.order = null;
+    seat.eatT = 0;
+    seat.complaint = null;
+    try { delete seat._claim; } catch (e) {}
+    seat.dirtyGrp.visible = false;
+    seat.monGlowMat.opacity = 0;
+  });
+  // 문 앞 손님
+  S.guests.forEach((g) => { if (g.group) scene.remove(g.group); });
+  S.guests = [];
+  // 나가는 손님
+  S.leavers.forEach((c) => { if (c.group) scene.remove(c.group); });
+  S.leavers = [];
+  // 주방
+  W.burners.forEach((b) => {
+    b.cooking = null; b.demoSteam = false;
+    b.ringMat.color.setHex(0x4a2410);
+    b.glowMat.opacity = 0;
+    b.steam.material.opacity = 0;
+    b.pot.position.y = 0.995;
+    b.pot.rotation.z = 0;
+  });
+  for (let i = 0; i < 3; i++) removeTrayDish(i);
+  // 버블
+  Array.from(bubbles.keys()).forEach((k) => {
+    if (k !== 'carry') setBubble(k, null);
+  });
+  setBubble('carry', null);
+  // 알바
+  albaCancel();
+  alba.carry = null;
+  alba.calmSeatId = null;
+  alba.x = L.albaStart.x; alba.z = L.albaStart.z; alba.yaw = Math.PI;
+  alba.group.position.set(alba.x, 0, alba.z);
+  alba.group.rotation.y = alba.yaw;
+  alba.group.visible = true;
+  alba.refs.armL.rotation.x = -0.05; alba.refs.armR.rotation.x = 0.05;
+  alba.refs.legL.rotation.x = 0; alba.refs.legR.rotation.x = 0;
+}
+
+/* ---------------------------------------------------------
+   트레이 접시
+   --------------------------------------------------------- */
+function removeTrayDish(slot) {
+  if (W.trayDish[slot]) {
+    scene.remove(W.trayDish[slot]);
+    W.trayDish[slot] = null;
+  }
+}
+
+/* ---------------------------------------------------------
+   손님(캐릭터) 이동 공통
+   --------------------------------------------------------- */
+function moveWalker(w, dt, speed, onArrive) {
+  if (!w.path || w.path.length === 0) { if (onArrive) onArrive(); return true; }
+  const wp = w.path[0];
+  const dx = wp.x - w.x, dz = wp.z - w.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.05) { w.path.shift(); return false; }
+  const stepLen = Math.min(d, speed * dt);
+  w.x += (dx / d) * stepLen; w.z += (dz / d) * stepLen;
+  w.yaw = Math.atan2(dx, dz);
+  w.phase += dt * 10;
+  return false;
+}
+function animateWalker(c, dt, moving) {
+  const refs = c.refs;
+  c.group.position.set(c.x, 0, c.z);
+  c.group.rotation.y = angleLerp(c.group.rotation.y, c.yaw || 0, dt * 12);
+  if (moving) {
+    const sw = Math.sin(c.phase);
+    refs.legL.rotation.x = sw * 0.7; refs.legR.rotation.x = -sw * 0.7;
+    refs.armL.rotation.x = -sw * 0.6; refs.armR.rotation.x = sw * 0.6;
+    c.group.position.y = Math.abs(sw) * 0.04;
+  }
+}
+function poseSeated(c, seat) {
+  const refs = c.refs;
+  c.yaw = Math.PI; // 책상(-z) 쪽을 바라보고 앉음
+  c.group.position.set(seat.x, SEAT_Y, seat.z);
+  c.group.rotation.y = c.yaw;
+  refs.legL.rotation.x = -1.45; refs.legR.rotation.x = -1.45;
+  refs.armL.rotation.x = -0.55; refs.armR.rotation.x = -0.55;
+}
+
+/* ---------------------------------------------------------
+   문 앞 손님 (신분증 검사 대기)
+   --------------------------------------------------------- */
+function spawnGuest() {
+  const cfg = S.cfg;
+  const used = {};
+  S.guests.forEach((g) => { used[g.slot] = true; });
+  let slot = -1;
+  for (let i = 0; i < L.guestSpots.length; i++) if (!used[i]) { slot = i; break; }
+  if (slot < 0) return;
+  const data = makeGuestData(cfg);
+  const group = buildChar(data.look, {});
+  scene.add(group);
+  const sp = L.guestSpots[slot];
+  const guest = {
+    id: ++S.guestSeq, slot, data, group, refs: group.userData.refs,
+    x: L.doorSpawn.x, z: L.doorSpawn.z, yaw: Math.PI, phase: rnd(0, 6), path: findPath(L.doorSpawn.x, L.doorSpawn.z, sp.x, sp.z),
+    state: 'walking', patience: cfg.guestPatience || 42, maxPatience: cfg.guestPatience || 42, free: !S.night
+  };
+  group.position.set(guest.x, 0, guest.z);
+  guest.hit = addHitbox(group, 0.72, 1.55, 0.72, 0, 0.85, 0, { kind: 'guest', guestId: guest.id });
+  S.guests.push(guest);
+  S.stats.guests++;
+  Sound.doorBell();
+  // 22:00 전(21:30~21:59)은 자유입장! 신분증 검사 없이 바로 들어가 키오스크 결제 후 착석
+  if (guest.free) spawnFloat('🎮 자유입장!', [guest.x, 1.72, guest.z], '#9fe8ff', 0.9);
+}
+function sendGuestAway(g) {
+  g.state = 'leaving';
+  g.path = findPath(g.x, g.z, 0, 6.75);
+  setBubble('guest_' + g.id, null);
+}
+function guestTap(g) {
+  if (S.modal || S.mode !== 'playing') return;
+  if (g.state === 'passed') { toast(g.free ? '😊 자유입장한 손님이에요! 빈자리를 기다리는 중' : '💳 이미 신분증 통과! 빈자리를 기다리는 중', '', 1000); return; }
+  if (g.state !== 'waiting') { toast('👀 손님이 걸어오는 중...', '', 900); return; }
+  if (!nearGuest(g)) { toast('🪪 문 앞 손님에게 가까이 걸어가서 검사하세요!', '', 1100); return; }
+  Sound.tap();
+  openIDModal(g, 'door');
+}
+function updateGuests(dt) {
+  for (let i = S.guests.length - 1; i >= 0; i--) {
+    const g = S.guests[i];
+    if (g.state === 'walking') {
+      const done = moveWalker(g, dt, 1.75);
+      animateWalker(g, dt, !done);
+      if (done) {
+        g.yaw = Math.PI; g.path = [];
+        if (g.free) { g.state = 'passed'; g.patience = S.cfg.passedPatience || 48; trySeatPassedGuests(); }
+        else g.state = 'waiting';
+      }
+    } else if (g.state === 'leaving') {
+      const done = moveWalker(g, dt, 2.0);
+      animateWalker(g, dt, !done);
+      if (done) { scene.remove(g.group); S.guests.splice(i, 1); }
+    } else if (g.state === 'waiting' || g.state === 'passed') {
+      // 대기 모션
+      g.phase += dt * 2.4;
+      g.group.position.set(g.x, Math.sin(g.phase) * 0.02, g.z);
+      g.group.rotation.y = angleLerp(g.group.rotation.y, g.state === 'passed' ? Math.PI * 0.85 : Math.PI, dt * 6);
+      g.refs.armL.rotation.x = lerp(g.refs.armL.rotation.x, -0.05, dt * 8);
+      g.refs.armR.rotation.x = lerp(g.refs.armR.rotation.x, 0.05, dt * 8);
+      g.refs.legL.rotation.x = lerp(g.refs.legL.rotation.x, 0, dt * 8);
+      g.refs.legR.rotation.x = lerp(g.refs.legR.rotation.x, 0, dt * 8);
+      g.patience -= dt;
+      if (g.patience <= 0) {
+        if (g.state === 'waiting') toast('🚶 기다리다 지친 손님이 떠났어요', '', 1200);
+        sendGuestAway(g);
+      }
+    }
+  }
+}
+
+/* ---------------------------------------------------------
+   좌석 손님 등장 / 퇴장
+   --------------------------------------------------------- */
+function trySeatPassedGuests() {
+  let guard = 0;
+  while (guard++ < 6) {
+    const idx = S.guests.findIndex((g) => g.state === 'passed');
+    if (idx < 0) break;
+    const seat = S.seats.find((s) => s.state === 'empty');
+    if (!seat) break;
+    const g = S.guests[idx];
+    S.guests.splice(idx, 1);
+    setBubble('guest_' + g.id, null);
+    spawnCustomerAtSeat(seat, g);
+  }
+}
+function spawnCustomerAtSeat(seat, guest) {
+  const cust = {
+    id: ++S.custSeq, seat, look: guest.look || guest.data.look, data: guest.data || guest,
+    group: guest.group, refs: guest.refs,
+    state: 'entering', x: guest.x, z: guest.z, yaw: Math.PI, phase: rnd(0, 6),
+    path: [], orderWait: 0, angry: null, eatT: 0, bobT: rnd(0, 6), check: null,
+    stayT: 0, stayMax: 0, ordersLeft: 0, ordersTotal: 0, willOrder: false,
+    preNight: !S.night, kioskDone: !guest.free, kioskT: 0,
+    complainTimer: S.cfg.complainFirst(), _eatFxT: 0
+  };
+  if (guest.hit && guest.hit.parent) guest.hit.parent.remove(guest.hit);
+  // 22:00 전 자유입장 손님은 입구 키오스크에서 잠깐 결제 연출 후 자리로 걸어간다
+  let route;
+  if (guest.free) {
+    const kp = L.kioskRoute;
+    route = findPath(cust.x, cust.z, kp.x, kp.z);
+    route.push({ x: kp.x, z: kp.z, kiosk: true });
+    route = route.concat(findPath(kp.x, kp.z, seat.sx, seat.sz));
+  } else {
+    route = findPath(guest.x, guest.z, seat.sx, seat.sz);
+  }
+  route.push({ x: seat.x, z: seat.z });
+  cust.path = route;
+  seat.customer = cust;
+  seat.state = 'entering';
+  seat.order = null;
+  seat.dirtyGrp.visible = false;
+  Sound.ui();
+}
+function startLeaving(seat, reason) {
+  const c = seat.customer;
+  if (!c) return;
+  if (seat.order) { const o = seat.order; try { cancelOrder(o); } catch (e) {} }
+  if (seat.complaint) { seat.complaint.status = 'gone'; dropComplaintItem(seat.complaint); seat.complaint = null; }
+  if (c._mgrClaim) { c._mgrClaim = null; }
+  seat.customer = null;
+  seat.state = 'dirty';
+  seat.dirtyGrp.visible = true;
+  seat.order = null;
+  c.state = 'leaving';
+  c.angry = null;
+  c.check = null;
+  setCharFace(c, 'normal');
+  c.path = findPath(c.x, c.z, 0, 8.35);
+  c.path.push({ x: 0, z: 8.95 });
+  S.leavers.push(c);
+}
+function updateLeavers(dt) {
+  for (let i = S.leavers.length - 1; i >= 0; i--) {
+    const c = S.leavers[i];
+    const done = moveWalker(c, dt, 2.3);
+    animateWalker(c, dt, !done);
+    if (done) { scene.remove(c.group); S.leavers.splice(i, 1); }
+  }
+}
+
+/* =========================================================
+   v5: 카운터 POS 대기열 (주문 + 민원) · 손님 민원 · 직원 고용/출근
+   ========================================================= */
+function queuedComplaints() { return S.complaints.filter(function (c) { return c.status === 'queued'; }); }
+// 카운터 POS 대기열: 주문(queued) + 민원(queued) 도착순 합본
+function posQueue() {
+  const list = [];
+  for (let i = 0; i < S.orders.length; i++) {
+    const o = S.orders[i];
+    if (o.status !== 'queued') continue;
+    list.push({ kind: 'order', id: o.id, order: o, seatId: o.seatId, label: o.item.name, icon: o.item.icon, t0: o.t0 || 0, patience: o.patience, patienceMax: o.patienceMax });
+  }
+  for (let i = 0; i < S.complaints.length; i++) {
+    const c = S.complaints[i];
+    if (c.status !== 'queued') continue;
+    list.push({ kind: 'complaint', id: 100000 + c.id, complaint: c, seatId: c.seatId, label: c.label, icon: c.icon, t0: c.t0 || 0, patience: c.patience, patienceMax: c.patienceMax });
+  }
+  list.sort(function (a, b) { return (a.t0 - b.t0) || (a.id - b.id); });
+  return list;
+}
+
+/* ---------- 손님 민원 접수 ---------- */
+function issueComplaint(seat) {
+  const c = seat.customer;
+  if (!c || c.angry || seat.complaint) return null;
+  const def = pick(COMPLAINTS);
+  const label = (typeof def.label === 'function') ? def.label() : def.label;
+  const comp = {
+    id: ++S.complainSeq, seatId: seat.id, type: def.id, icon: def.icon, label: label, solve: def.solve, tip: def.tip,
+    patience: S.cfg.complainPatience, patienceMax: S.cfg.complainPatience, t0: S.time, status: 'queued'
+  };
+  seat.complaint = comp;
+  S.complaints.push(comp);
+  S.posNewT = 1.8;
+  alba.surpriseT = 0.4;
+  try { Sound.complaint(); } catch (e) {}
+  toast('🚨 민원 접수! [' + seat.id + '번석] ' + label, 'bad', 1800);
+  spawnFloat('🚨 민원접수!', [L.monX, 1.92, L.monComplaintZ], '#ff7b88', 1.1);
+  updatePosUi();
+  return comp;
+}
+function dropComplaintItem(comp) {
+  const i = S.complaints.indexOf(comp);
+  if (i >= 0) S.complaints.splice(i, 1);
+}
+function resolveComplaint(cid, by, opts) {
+  const comp = S.complaints.find(function (c) { return c.id === cid && c.status === 'queued'; });
+  if (!comp) return false;
+  const seat = S.seats[comp.seatId - 1];
+  if (!seat || !seat.customer || seat.customer.angry) {
+    comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; dropComplaintItem(comp); return false;
+  }
+  comp.status = 'done';
+  if (seat.complaint === comp) seat.complaint = null;
+  dropComplaintItem(comp);
+  S.stats.complaints = (S.stats.complaints || 0) + 1;
+  const tip = comp.tip || 600;
+  // v5.2: 알바가 직접 수리 미니게임으로 해결하면 — 콤보 + 무실수 보너스 팁!
+  let bonus = 0, comboBonus = 0, cmsg = '';
+  if (opts && opts.player) {
+    S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo);
+    if (S.combo >= 2) comboBonus = Math.min(1500, (S.combo - 1) * 200);
+    if (opts.clean) bonus = 300;
+    updateComboHud();
+    if (opts.clean) cmsg += ' · ⭐ 무실수 보너스 +₩300';
+    if (comboBonus) cmsg += ' · 🔥 ' + S.combo + '콤보 +₩' + comboBonus.toLocaleString('en-US');
+  }
+  const total = tip + bonus + comboBonus;
+  S.tips += total; S.stats.complaintTip = (S.stats.complaintTip || 0) + total;
+  try { Sound.resolve(); } catch (e) {}
+  flash('green', 0.4);
+  spawnFloat('🛠️ 민원 해결! +₩' + total.toLocaleString('en-US'), [seat.x, 1.9, seat.z], '#7dffc4', 1.15);
+  // 멘탈 방어: 민원 3건 해결할 때마다 멘탈 +1 (최대까지)
+  let mentalMsg = '';
+  if (S.mental < S.mentalMax && S.stats.complaints % 3 === 0) { S.mental++; updateHeartsHud(true); mentalMsg = ' · ❤️ 멘탈 +1'; }
+  toast((by ? '🤖 ' + by.tag + ' 민원 해결! ' : '✅ ') + seat.id + '번 민원 해결! ' + comp.solve + ' +₩' + total.toLocaleString('en-US') + cmsg + mentalMsg, 'good', 1700);
+  if (seat.customer) seat.customer.complainTimer = S.cfg.complainEvery();
+  updateMoneyHud(); updatePosUi();
+  return true;
+}
+function complaintTimeout(comp) {
+  comp.status = 'missed';
+  const seat = S.seats[comp.seatId - 1];
+  if (seat && seat.complaint === comp) seat.complaint = null;
+  dropComplaintItem(comp);
+  S.stats.complaintMissed = (S.stats.complaintMissed || 0) + 1;
+  S.combo = 0; updateComboHud();
+  try { Sound.fail(); } catch (e) {}
+  flash('red', 0.7); shakeStage();
+  toast('😡 ' + comp.seatId + '번 민원 방치! ("' + comp.label + '") 멘탈 -1', 'bad', 1900);
+  spawnFloat('🚨 민원 방치!', [seat ? seat.x : 0, 1.9, seat ? seat.z : 0], '#ff7b88', 1.15);
+  const c = seat && seat.customer;
+  if (c) {
+    setCharFace(c, 'angry');
+    c.complainTimer = S.cfg.complainEvery();
+    const cc = c;
+    setTimeout(function () { try { if (cc && !cc.angry && cc.seat && cc.seat.customer === cc) setCharFace(cc, 'normal'); } catch (e) {} }, 1400);
+  }
+  loseMental(1);
+}
+function updateComplaints(dt) {
+  for (let i = S.complaints.length - 1; i >= 0; i--) {
+    const comp = S.complaints[i];
+    if (comp.status !== 'queued') { S.complaints.splice(i, 1); continue; }
+    const seat = S.seats[comp.seatId - 1];
+    if (!seat || !seat.customer) { comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; S.complaints.splice(i, 1); continue; }
+    comp.patience -= dt;
+    if (comp.patience <= 0) complaintTimeout(comp);
+  }
+}
+// 민원 해결하러 달려가기 (v5.2: 자동 이동 없음 — POS에서 대상만 지정하고 직접 걸어가서 수리!)
+function complaintTap(comp) {
+  if (S.mode !== 'playing' || S.modal) return;
+  const c = (typeof comp === 'number') ? S.complaints.find(function (x) { return x.id === comp; }) : comp;
+  if (!c || c.status !== 'queued') { toast('✅ 이미 해결된 민원이에요!', '', 1000); return; }
+  const seat = S.seats[c.seatId - 1];
+  if (!seat || !seat.customer) { toast('👀 손님이 이미 나갔어요!', '', 1000); return; }
+  try { Sound.tap(); } catch (e) {}
+  S.repairPick = c.id;
+  toast('📍 ' + seat.id + '번석으로 걸어가서 우하단 🛠️ 수리 버튼! (' + c.icon + ' ' + c.label + ')', 'gold', 1700);
+}
+
+/* ---------- 카운터 POS 드로어 UI ---------- */
+let posDrawerOpen = false, _posDrawerSig = '', _posWalletShown = -1;
+function posDrawerIsOpen() { return posDrawerOpen; }
+function openPosDrawer() {
+  if (S.mode !== 'playing') return;
+  posDrawerOpen = true; _posDrawerSig = '__force__';
+  const d = $('pos-drawer'); if (d) d.classList.remove('hidden');
+  renderPosDrawer();
+  try { Sound.ui(); } catch (e) {}
+}
+function closePosDrawer() {
+  posDrawerOpen = false; _posDrawerSig = '';
+  const d = $('pos-drawer'); if (d) d.classList.add('hidden');
+}
+function renderPosDrawer(q) {
+  q = q || posQueue();
+  const sig = q.map(function (it) { return it.kind + ':' + it.id + ':' + it.seatId; }).join(',');
+  if (sig === _posDrawerSig) { tickPosWait(q); return; }
+  _posDrawerSig = sig;
+  const listEl = $('posd-list'); if (!listEl) return;
+  const on = q.filter(function (x) { return x.kind === 'order'; }).length, cn = q.length - on;
+  const sub = $('posd-sub');
+  if (sub) sub.textContent = q.length ? ('주문 ' + on + '건 · 민원 ' + cn + '건') : '대기 없음';
+  if (!q.length) {
+    listEl.innerHTML = '<div class="posd-empty">📭 대기 중인 주문·민원이 없어요!<br><span>손님이 주문하거나 민원을 걸면 카운터로 딱딱 들어와요.</span></div>';
+    return;
+  }
+  let html = '';
+  q.forEach(function (it) {
+    if (it.kind === 'order') {
+      html += '<div class="posd-item order" data-oid="' + it.order.id + '">' +
+        '<span class="pi-badge order">주문</span>' +
+        '<div class="pi-main"><div class="pi-title"><b class="pi-seat">' + it.seatId + '번석</b> ' + it.icon + ' ' + it.label + '</div>' +
+        '<div class="pi-sub"><span class="pi-wait">⏱ 0초 대기</span></div></div>' +
+        '<button class="pi-btn cook" type="button" data-act="cook" data-oid="' + it.order.id + '">🍳 조리 선택</button></div>';
+    } else {
+      const cp = it.complaint;
+      html += '<div class="posd-item complaint" data-cid="' + cp.id + '">' +
+        '<span class="pi-badge complaint">민원</span>' +
+        '<div class="pi-main"><div class="pi-title"><b class="pi-seat">' + it.seatId + '번석</b> ' + it.icon + ' ' + it.label + '</div>' +
+        '<div class="pi-sub"><span class="pi-wait">⏱ 0초 대기</span> · ' + cp.solve + ' · 보너스 +' + fmtWon(cp.tip) + '</div></div>' +
+        '<button class="pi-btn resolve" type="button" data-act="resolve" data-cid="' + cp.id + '">🛠️ 수리 위치</button></div>';
+    }
+  });
+  listEl.innerHTML = html;
+  tickPosWait(q);
+}
+function tickPosWait(q) {
+  const listEl = $('posd-list'); if (!listEl) return;
+  const rows = listEl.querySelectorAll('.posd-item');
+  for (let i = 0; i < rows.length && i < q.length; i++) {
+    const it = q[i];
+    const wait = Math.max(0, S.time - (it.t0 || 0));
+    const ratio = clamp(it.patience / it.patienceMax, 0, 1);
+    const sp = rows[i].querySelector('.pi-wait');
+    const txt = '⏱ ' + wait.toFixed(0) + '초 대기 · 인내심 ' + Math.round(ratio * 100) + '%';
+    if (sp && sp.textContent !== txt) sp.textContent = txt;
+    rows[i].classList.toggle('urgent', ratio < 0.34);
+  }
+}
+function posTick(dt) {
+  if (S.posNewT > 0) S.posNewT = Math.max(0, S.posNewT - dt);
+  updatePosUi();
+  if (posDrawerOpen) renderPosDrawer();
+}
+function updatePosUi() {
+  const q = posQueue();
+  const orderN = q.filter(function (x) { return x.kind === 'order'; }).length;
+  const compN = q.length - orderN;
+  const bar = $('pos-bar');
+  if (bar) {
+    bar.classList.toggle('has-order', orderN > 0);
+    bar.classList.toggle('has-comp', compN > 0);
+    bar.classList.toggle('flash', S.posNewT > 0);
+  }
+  const cnt = $('pos-count');
+  if (cnt) {
+    const txt = q.length === 0 ? '주문·민원 0건' : (compN && orderN ? '주문 ' + orderN + ' · 민원 ' + compN : (compN ? '민원 ' + compN + '건' : '주문 ' + orderN + '건'));
+    if (cnt.textContent !== txt) cnt.textContent = txt;
+  }
+  const wl = (typeof S.wallet === 'number' && S.wallet > 0) ? S.wallet : Wallet.get();
+  if (wl !== _posWalletShown) { _posWalletShown = wl; const w = $('pos-wallet'); if (w) w.textContent = '💰 ' + fmtWon(wl); }
+  const nb = $('pos-new');
+  if (nb) nb.classList.toggle('hidden', !(S.posNewT > 0));
+}
+function posCook(orderId) {
+  // v5.2: 자동 이동 없음 — POS에서 조리할 주문을 '콕' 지정하고, 직접 조리실 가스레인지 앞으로!
+  if (S.mode !== 'playing' || S.modal) return;
+  const order = S.orders.find(function (o) { return o.id === orderId && o.status === 'queued'; });
+  if (!order) { toast('🍜 이미 조리 중이거나 사라진 주문이에요', '', 1000); return; }
+  S.cookPick = orderId;
+  closePosDrawer();
+  try { Sound.tap(); Sound.unlock(); } catch (e) {}
+  toast('📍 ' + order.seatId + '번 ' + order.item.icon + ' ' + order.item.name + ' — 조리실 가스레인지 앞에서 🍳 조리 버튼!', 'gold', 1700);
+}
+function posResolve(cid) {
+  if (S.mode !== 'playing' || S.modal) return;
+  const comp = S.complaints.find(function (c) { return c.id === cid && c.status === 'queued'; });
+  if (!comp) { toast('✅ 이미 해결된 민원이에요!', '', 1000); return; }
+  closePosDrawer();
+  complaintTap(comp);
+}
+
+/* =========================================================
+   v5: 직원 고용 상점 (영구 저장) + 매장을 걸어다니는 3D 직원
+   ========================================================= */
+const shopModalEl = $('shop-modal');
+function staffLookFor(def) {
+  return { skin: '#E9BE79', hairHex: '#16161e', hairName: '민머리', hairStyle: 'bald', capHex: null, capName: null, glasses: 'none', beard: 'none', mole: 'none', eyes: 'round', brow: 'flat', mouth: 'smile', shirtHex: def.shirt, pantsHex: def.pants };
+}
+// v5.1: 조리알바 홈 = 조리실 입장 가능 구역 안 · 조리대(화구) 앞!
+const STAFF_HOME = { cleaner: { x: -2.6, z: 4.95, yaw: 0.4 }, cook: { x: -4.62, z: 2.98, yaw: -Math.PI * 0.5 }, manager: { x: -1.0, z: 6.2, yaw: Math.PI } };
+const COOK_STAND_X = -4.60;   // 조리실 입장 가능 구역(조리대 ↔ 모니터 카운터 사이) 안 조리 위치 x
+function spawnStaffEntity(def) {
+  if (!def || def.role === 'upgrade') return null;
+  if (S.staff.some(function (s) { return s.defId === def.id; })) return null;
+  const look = staffLookFor(def);
+  const group = buildChar(look, { staff: true, apronHex: def.apron, badgeText: def.tag, headset: true });
+  const home = STAFF_HOME[def.role] || STAFF_HOME.cleaner;
+  group.position.set(home.x, 0, home.z);
+  group.rotation.y = home.yaw;
+  scene.add(group);
+  const st = {
+    defId: def.id, role: def.role, tag: def.tag, name: def.name, def: def,
+    x: home.x, z: home.z, hx: home.x, hz: home.z, yaw: home.yaw, speed: def.role === 'cook' ? 3.3 : 3.2,
+    group: group, refs: group.userData.refs, look: look, nameTag: def.tag,
+    state: 'idle', path: [], phase: rnd(0, 6), walkT: 0, carry: null, cool: 0.8, job: null, workT: 0, cookT: 0, cookDur: 1, cookOrder: null, nextCook: rnd(2.2, 4.0)
+  };
+  attachTray(group);
+  // 이름표 (카메라 쪽 고정 빌보드: 청소알바 / 조리알바 / 야간매니저)
+  let tagMesh = null;
+  try {
+    const tex = canvasTexture(256, 80, function (g) {
+      g.clearRect(0, 0, 256, 80);
+      g.fillStyle = 'rgba(8,12,28,0.92)'; roundRectPath(g, 4, 8, 248, 64, 22); g.fill();
+      g.lineWidth = 5; g.strokeStyle = def.tagColor || '#35e7ff'; roundRectPath(g, 6, 10, 244, 60, 20); g.stroke();
+      g.fillStyle = '#ffffff'; g.font = '900 ' + (def.tag.length > 4 ? 34 : 40) + 'px "Jua", "Noto Sans CJK KR", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(def.tag, 128, 42);
+    });
+    const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    tagMesh = new T.Mesh(new T.PlaneGeometry(0.66, 0.205), mat);
+    tagMesh.rotation.x = -0.92;
+    tagMesh.position.set(home.x, 2.06, home.z);
+    tagMesh.userData.noShadow = true;
+    scene.add(tagMesh);
+  } catch (e) { tagMesh = null; }
+  st.tagMesh = tagMesh;
+  S.staff.push(st);
+  return st;
+}
+function spawnHiredStaff() {
+  const h = loadHired();
+  SHOP.forEach(function (def) { if (h[def.id] && def.role !== 'upgrade') spawnStaffEntity(def); });
+}
+function updateShiftScaleLabel() {
+  const el = $('shift-scale');
+  if (el) el.textContent = '⏱ 2분 = 1시간 · PC 이용료 ₩' + Math.round(S.cfg.pcRatePerHour).toLocaleString('en-US') + '/h' + (S.pcBoost ? ' · 📣 +33%' : '');
+}
+
+/* ---------- 상점 UI ---------- */
+function renderShop() {
+  S.wallet = Wallet.get();
+  const wv = $('shop-wallet-val'); if (wv) wv.textContent = fmtWon(S.wallet);
+  const list = $('shop-list'); if (!list) return;
+  let html = '';
+  SHOP.forEach(function (def) {
+    const owned = !!S.hired[def.id];
+    const lack = Math.max(0, def.price - S.wallet);
+    html += '<div class="shop-item' + (owned ? ' owned' : '') + '" data-id="' + def.id + '">' +
+      '<div class="si-ico">' + def.icon + '</div>' +
+      '<div class="si-main"><div class="si-name">' + def.name + (owned ? ' <span class="si-owned">' + (def.role === 'upgrade' ? '적용중 ✓' : '고용중 ✓') + '</span>' : '') + '</div>' +
+      '<div class="si-desc">' + def.desc + '</div>' +
+      (owned ? '' : (lack > 0 ? '<div class="si-lack" data-lack="' + def.id + '">₩' + lack.toLocaleString('en-US') + ' 더 필요</div>' : '<div class="si-ok">지금 바로 고용 가능!</div>')) +
+      '</div>' +
+      '<button class="si-buy' + (owned ? ' owned' : '') + '" type="button" data-buy="' + def.id + '"' + (owned ? ' disabled' : '') + '>' + (owned ? (def.role === 'upgrade' ? '적용중' : '출근중') : '₩' + def.price.toLocaleString('en-US')) + '</button>' +
+      '</div>';
+  });
+  list.innerHTML = html;
+}
+function openShop() {
+  if (!(S.mode === 'playing' || S.mode === 'title') || S.modal) return;
+  try { toastRoot.innerHTML = ''; } catch (e) {}
+  S.hired = loadHired();
+  S.modal = 'shop';
+  renderShop();
+  if (shopModalEl) shopModalEl.classList.remove('hidden');
+  try { Sound.ui(); } catch (e) {}
+}
+function closeShop() {
+  if (S.modal === 'shop') S.modal = null;
+  if (shopModalEl) shopModalEl.classList.add('hidden');
+  try { Sound.ui(); } catch (e) {}
+}
+function buyStaff(id) {
+  const def = SHOP_BY_ID[id];
+  if (!def) return false;
+  S.hired = loadHired();
+  if (S.hired[def.id]) { toast('이미 고용한 직원이에요!', '', 1000); return false; }
+  const cur = Wallet.get();
+  if (cur < def.price) {
+    toast('💸 앗! ₩' + (def.price - cur).toLocaleString('en-US') + ' 더 필요해요!', 'bad', 1500);
+    try { Sound.buzz(); } catch (e) {}
+    renderShop();
+    return false;
+  }
+  Wallet.spend(def.price);
+  S.hired[def.id] = true;
+  saveHired(S.hired);
+  if (def.role === 'upgrade') {
+    S.pcBoost = true;
+    S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 1.33);
+    updateShiftScaleLabel();
+  } else {
+    if (S.mode === 'playing') { const st = spawnStaffEntity(def); if (st) st.cool = 0.25; }
+  }
+  S.wallet = Wallet.get();
+  _posWalletShown = -1;
+  try { Sound.hire(); Sound.fanfare(); } catch (e) {}
+  toast('🎉 ' + def.name + ' 고용 완료! ' + (def.role === 'upgrade' ? 'PC 이용료 +33%!' : (def.tag + ' 출근! 매장을 걸어다니며 일해요!')), 'gold', 2000);
+  renderShop(); updatePosUi();
+  if (S.mode === 'title') refreshTitleStats();
+  return true;
+}
+
+/* ---------- 직원 행동 (걷기 · 청소 · 서빙 · 조리 · 야간 신분증 · 민원 보조) ---------- */
+function staffSetPath(st, tx, tz) {
+  st.path = findPath(st.x, st.z, tx, tz);
+  st.dest = { x: tx, z: tz };
+}
+function staffWalk(st, dt) {
+  if (!st.path || !st.path.length) return true;
+  const wp = st.path[0];
+  const dx = wp.x - st.x, dz = wp.z - st.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.05) { st.path.shift(); return st.path.length === 0; }
+  const stepLen = Math.min(d, st.speed * dt);
+  st.x += (dx / d) * stepLen; st.z += (dz / d) * stepLen;
+  st.yaw = Math.atan2(dx, dz);
+  st.phase += dt * 10;
+  return false;
+}
+function staffAnim(st, dt, moving) {
+  const refs = st.refs;
+  st.group.position.set(st.x, 0, st.z);
+  st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw || 0, dt * 12);
+  if (moving) {
+    const sw = Math.sin(st.phase);
+    refs.legL.rotation.x = sw * 0.68; refs.legR.rotation.x = -sw * 0.68;
+    if (st.carry) { refs.armR.rotation.x = -2.35; refs.armL.rotation.x = -sw * 0.5; }
+    else { refs.armL.rotation.x = -sw * 0.58; refs.armR.rotation.x = sw * 0.58; }
+    st.group.position.y = Math.abs(sw) * 0.04;
+  } else {
+    refs.legL.rotation.x = lerp(refs.legL.rotation.x, 0, dt * 10);
+    refs.legR.rotation.x = lerp(refs.legR.rotation.x, 0, dt * 10);
+  }
+  if (st.tagMesh) st.tagMesh.position.set(st.x, 2.06, st.z);
+}
+function staffIdleAnim(st, dt) {
+  const refs = st.refs;
+  st.walkT += dt * 2.4;
+  st.group.position.set(st.x, Math.sin(st.walkT) * 0.012, st.z);
+  st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw || Math.PI, dt * 8);
+  refs.legL.rotation.x = lerp(refs.legL.rotation.x, 0, dt * 10);
+  refs.legR.rotation.x = lerp(refs.legR.rotation.x, 0, dt * 10);
+  refs.armL.rotation.x = lerp(refs.armL.rotation.x, -0.05, dt * 8);
+  refs.armR.rotation.x = lerp(refs.armR.rotation.x, st.carry ? -2.35 : 0.05, dt * 8);
+  if (st.tagMesh) st.tagMesh.position.set(st.x, 2.06, st.z);
+}
+function updateStaff(dt) {
+  if (!S.staff || !S.staff.length) return;
+  for (let i = 0; i < S.staff.length; i++) {
+    const st = S.staff[i];
+    if (!st.group.parent) continue;
+    if (st.role === 'cleaner') updateCleanerStaff(dt, st);
+    else if (st.role === 'cook') updateCookStaff(dt, st);
+    else if (st.role === 'manager') updateManagerStaff(dt, st);
+  }
+}
+// 🧹 서빙·청소 알바: ① 더러운 자리 청소 → ② 완성 음식 자동 서빙 → ③ 민원 일부 보조
+function cleanerPickJob(st) {
+  for (let i = 0; i < W.seats.length; i++) {
+    const s = W.seats[i];
+    if (s.state === 'dirty' && (!s._claim || s._claim === st.defId)) { return { type: 'clean', seat: s }; }
+  }
+  if (!st.carry && !alba.carry) {
+    const o = S.orders.find(function (x) { return x.status === 'ready' && x.traySlot >= 0 && (!x._claim || x._claim === st.defId); });
+    if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seat.order === o && seat.state === 'waiting') return { type: 'deliver', order: o, seat: seat }; }
+  }
+  if (!st.carry) {
+    const comp = S.complaints.find(function (c) { return c.status === 'queued' && (!c._claim || c._claim === st.defId); });
+    if (comp) { const s = W.seats[comp.seatId - 1]; if (s && s.customer) return { type: 'complaint', comp: comp, seat: s }; }
+  }
+  return null;
+}
+function updateCleanerStaff(dt, st) {
+  const refs = st.refs;
+  st.cool -= dt;
+  if (st.state === 'idle') {
+    if (st.carry && st.carry.status === 'dead') st.carry = null;
+    if (st.cool > 0) { staffIdleAnim(st, dt); return; }
+    const job = cleanerPickJob(st);
+    if (!job) {
+      if (dist2(st.x, st.z, st.hx, st.hz) > 0.7) {
+        if (!st.path || !st.path.length) staffSetPath(st, st.hx, st.hz);
+        const done = staffWalk(st, dt); staffAnim(st, dt, !done);
+        if (done) { st.path = []; st.yaw = STAFF_HOME.cleaner.yaw; }
+      } else staffIdleAnim(st, dt);
+      st.cool = 0.55;
+      return;
+    }
+    st.job = job;
+    if (job.type === 'clean') { job.seat._claim = st.defId; staffSetPath(st, job.seat.sx, job.seat.sz); }
+    else if (job.type === 'deliver') {
+      if (!st.carry) { job.phase = 'pick'; job.order._claim = st.defId; staffSetPath(st, L.trayStand.x, L.trayStand.z); }
+      else { job.phase = 'drop'; staffSetPath(st, job.seat.sx, job.seat.sz); }
+    } else if (job.type === 'complaint') { job.comp._claim = st.defId; staffSetPath(st, job.seat.sx, job.seat.sz); }
+    st.state = 'go';
+    return;
+  }
+  if (st.state === 'go') {
+    const arrived = staffWalk(st, dt);
+    staffAnim(st, dt, !arrived);
+    const j = st.job;
+    if (!arrived) {
+      if (j) {
+        if (j.type === 'clean' && j.seat.state !== 'dirty') { st.job = null; st.state = 'idle'; st.cool = 0.15; }
+        else if (j.type === 'complaint' && (!j.comp || j.comp.status !== 'queued')) { st.job = null; st.state = 'idle'; st.cool = 0.15; }
+        else if (j.type === 'deliver' && (j.order.status === 'dead' || !S.orders.includes(j.order) || (j.phase === 'pick' && j.order.status !== 'ready'))) { try { delete j.order._claim; } catch (e) {} st.job = null; st.state = 'idle'; st.cool = 0.2; }
+      }
+      return;
+    }
+    st.path = [];
+    if (!j) { st.state = 'idle'; return; }
+    if (j.type === 'clean') {
+      if (j.seat.state !== 'dirty') { try { delete j.seat._claim; } catch (e) {} st.job = null; st.state = 'idle'; st.cool = 0.1; return; }
+      st.state = 'work'; st.workT = 0.55; st.yaw = Math.PI; return;
+    }
+    if (j.type === 'deliver') {
+      if (j.phase === 'pick') {
+        const o = j.order;
+        if (o && o.status === 'ready' && !alba.carry) {
+          o.status = 'carried'; o._carrier = st.defId;
+          if (o.traySlot >= 0) { removeTrayDish(o.traySlot); o.traySlot = -1; }
+          delete o._claim;
+          st.carry = o; j.phase = 'drop';
+          staffSetPath(st, j.seat.sx, j.seat.sz);
+          try { Sound.ui(); } catch (e) {}
+          spawnFloat('🍽️ ' + st.tag + ' 픽업!', [st.x, 1.6, st.z], '#9fe8ff', 0.8);
+          return;
+        }
+        try { delete j.order._claim; } catch (e) {}
+        st.job = null; st.state = 'idle'; st.cool = 0.5; return;
+      }
+      // drop
+      st.state = 'work'; st.workT = 0.3; st.yaw = Math.PI; return;
+    }
+    if (j.type === 'complaint') {
+      if (!j.comp || j.comp.status !== 'queued') { st.job = null; st.state = 'idle'; st.cool = 0.15; return; }
+      st.state = 'work'; st.workT = 0.75; st.yaw = Math.PI; return;
+    }
+    st.state = 'idle';
+    return;
+  }
+  if (st.state === 'work') {
+    st.workT -= dt;
+    st.group.position.set(st.x, 0, st.z);
+    st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw, dt * 10);
+    const j = st.job;
+    if (j && j.type === 'clean') {
+      // 빗자루/걸레질 모션
+      const sw = Math.sin(S.tNow * 15);
+      refs.armR.rotation.x = -1.15 + sw * 0.3; refs.armL.rotation.x = -0.7 - sw * 0.2;
+      refs.legL.rotation.x = 0.12; refs.legR.rotation.x = -0.12;
+    } else if (j && j.type === 'complaint') {
+      refs.armR.rotation.x = -1.3 + Math.sin(S.tNow * 9) * 0.25; refs.armL.rotation.x = -0.5;
+    } else if (j && j.type === 'deliver') {
+      refs.armR.rotation.x = -2.2; refs.armL.rotation.x = -0.3;
+    }
+    if (st.workT > 0) return;
+    st.job = null; st.state = 'idle'; st.cool = 0.35;
+    if (!j) return;
+    if (j.type === 'clean') {
+      try { delete j.seat._claim; } catch (e) {}
+      if (j.seat.state === 'dirty') {
+        doClean(j.seat);
+        S.stats.staffCleaned = (S.stats.staffCleaned || 0) + 1;
+        spawnFloat('🧹 ' + st.tag + ' 청소 완료!', [j.seat.x, 1.6, j.seat.z - 0.3], '#7dffc4', 1.0);
+      }
+    } else if (j.type === 'complaint') {
+      resolveComplaint(j.comp.id, st);
+    } else if (j.type === 'deliver') {
+      const o = st.carry || j.order;
+      st.carry = null;
+      if (o && o.status === 'carried' && j.seat && j.seat.order === o && j.seat.state === 'waiting') {
+        doDeliver(j.seat, o, st);
+        S.stats.staffServed = (S.stats.staffServed || 0) + 1;
+      }
+    }
+  }
+}
+// 🧑‍🍳 주방 조리 알바: 카운터 주문표를 일정 간격으로 자동 조리 → 트레이에 완성
+function updateCookStaff(dt, st) {
+  const refs = st.refs;
+  st.nextCook -= dt;
+  if (st.state === 'idle') {
+    // v5.1: 입장 가능 구역 안 조리대 앞 홈 자리(선택한 화구 앞)로 걸어가 대기
+    if (dist2(st.x, st.z, st.hx, st.hz) > 0.12) {
+      if (!st.path || !st.path.length) staffSetPath(st, st.hx, st.hz);
+      const done = staffWalk(st, dt);
+      staffAnim(st, dt, !done);
+      if (done) { st.path = []; st.yaw = -Math.PI * 0.5; }
+      return;
+    }
+    staffIdleAnim(st, dt);
+    if (st.nextCook > 0) return;
+    const q = queuedOrders();
+    const b = freeBurner();
+    const slot = freeTraySlot();
+    const busy = S.orders.filter(function (o) { return o.status === 'cooking' || o.status === 'ready'; }).length;
+    if (q.length && b >= 0 && slot >= 0 && busy < 3) {
+      const o = q[0];
+      const burner = W.burners[b];
+      o.status = 'cooking'; o.burner = b; o.progress = 0; o._cookStaff = st.defId;
+      burner.cooking = o;
+      burner.ringMat.color.setHex(o.item.cat === 'drink' ? 0x2a7fb8 : 0xff8a1a);
+      if (o.item.cat !== 'drink') burner.glowMat.opacity = 0.5;
+      try { Sound.ui(); } catch (e) {}
+      toast('🧑‍🍳 조리알바가 [' + o.seatId + '번석] ' + o.item.name + ' 조리 시작!', '', 1300);
+      spawnFloat('🧑‍🍳 ' + o.item.icon + ' 조리 시작!', [burner.x, 1.55, burner.z], o.item.accent || '#ffb347', 0.9);
+      st.state = 'cook'; st.cookOrder = o; st.cookT = rnd(6.0, 7.6); st.cookDur = st.cookT;
+      // v5.1: 고른 화구 앞(입장 가능 구역 안)으로 서서 조리 — 조리대 쪽(서쪽)을 바라봄
+      st.hx = COOK_STAND_X; st.hz = burner.z - 0.04;
+      st.yaw = -Math.PI * 0.5;
+    } else {
+      st.nextCook = 1.0;
+    }
+    return;
+  }
+  if (st.state === 'cook') {
+    const o = st.cookOrder;
+    if (!o || o.status !== 'cooking' || !o._cookStaff) { st.state = 'idle'; st.cookOrder = null; st.nextCook = 1.0; return; }
+    const b = (o.burner >= 0) ? W.burners[o.burner] : null;
+    if (!b || b.cooking !== o) { st.state = 'idle'; st.cookOrder = null; st.nextCook = 1.0; return; }
+    st.cookT -= dt;
+    o.progress = clamp(1 - st.cookT / st.cookDur, 0, 1);
+    // 고른 화구 앞 자리로 살짝 이동(같은 통로 안이라 직선 이동 OK)
+    { const dxs = st.hx - st.x, dzs = st.hz - st.z, dds = Math.hypot(dxs, dzs);
+      if (dds > 0.03) { const sl = Math.min(dds, 3.2 * dt); st.x += dxs / dds * sl; st.z += dzs / dds * sl; } }
+    st.group.position.set(st.x, 0, st.z);
+    st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw, dt * 10);
+    if (st.tagMesh) st.tagMesh.position.set(st.x, 2.06, st.z);
+    const sw = Math.sin(S.tNow * 9);
+    refs.armR.rotation.x = -1.3 + sw * 0.2; refs.armL.rotation.x = -1.05 - sw * 0.14;
+    refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+    if (st.cookT <= 0) {
+      const grade = { key: 'ok', label: o.item.name + ' 완성!', sub: '조리알바가 뚝딱!', bonus: 0, tipMul: 0.95, perfect: false };
+      o._cookStaff = null;
+      finishCook(b, o, grade);
+      S.stats.staffCooks = (S.stats.staffCooks || 0) + 1;
+      spawnFloat('🧑‍🍳 조리알바 완성!', [st.x, 2.0, st.z], '#7dffc4', 1.05);
+      st.state = 'idle'; st.cookOrder = null; st.nextCook = 7.5;
+    }
+  }
+}
+// 🪪 야간 매니저: 22:00 이후 좌석 신분증 검사 자동 처리(정확도 높음) + 민원 보조
+function freeSeatCheckFor(st) {
+  for (let i = 0; i < W.seats.length; i++) {
+    const s = W.seats[i], c = s.customer;
+    if (c && c.check && !c.check.done && s.state !== 'entering' && s.state !== 'dirty' && s.state !== 'eating' && (!c._mgrClaim || c._mgrClaim === st.defId)) return s;
+  }
+  return null;
+}
+function updateManagerStaff(dt, st) {
+  const refs = st.refs;
+  if (st.state === 'idle') {
+    st.cool -= dt;
+    if (st.cool > 0) { staffIdleAnim(st, dt); return; }
+    if (S.night) {
+      const seat = freeSeatCheckFor(st);
+      if (seat) {
+        seat.customer._mgrClaim = st.defId;
+        st.job = { type: 'check', seat: seat, c: seat.customer };
+        staffSetPath(st, seat.sx, seat.sz);
+        st.state = 'go';
+        return;
+      }
+    }
+    const comp = S.complaints.find(function (c) { return c.status === 'queued' && (!c._claim || c._claim === st.defId); });
+    if (comp) {
+      const s = W.seats[comp.seatId - 1];
+      if (s && s.customer) { comp._claim = st.defId; st.job = { type: 'complaint', comp: comp, seat: s }; staffSetPath(st, s.sx, s.sz); st.state = 'go'; return; }
+    }
+    if (dist2(st.x, st.z, st.hx, st.hz) > 0.7) {
+      if (!st.path || !st.path.length) staffSetPath(st, st.hx, st.hz);
+      const done = staffWalk(st, dt); staffAnim(st, dt, !done);
+      if (done) { st.path = []; st.yaw = STAFF_HOME.manager.yaw; }
+    } else staffIdleAnim(st, dt);
+    st.cool = 0.6;
+    return;
+  }
+  if (st.state === 'go') {
+    const arrived = staffWalk(st, dt);
+    staffAnim(st, dt, !arrived);
+    const j = st.job;
+    if (!arrived) {
+      if (j) {
+        if (j.type === 'check' && (!j.c || !j.c.check || j.c.check.done || j.seat.customer !== j.c)) { if (j.c) j.c._mgrClaim = null; st.job = null; st.state = 'idle'; st.cool = 0.2; }
+        else if (j.type === 'complaint' && (!j.comp || j.comp.status !== 'queued')) { st.job = null; st.state = 'idle'; st.cool = 0.2; }
+      }
+      return;
+    }
+    st.path = [];
+    if (!j) { st.state = 'idle'; return; }
+    st.state = 'work'; st.workT = j.type === 'check' ? 1.1 : 0.75; st.yaw = Math.PI;
+    return;
+  }
+  if (st.state === 'work') {
+    st.workT -= dt;
+    st.group.position.set(st.x, 0, st.z);
+    st.group.rotation.y = angleLerp(st.group.rotation.y, st.yaw, dt * 10);
+    refs.armR.rotation.x = -1.2 + Math.sin(S.tNow * 8) * 0.14; refs.armL.rotation.x = -0.75 + Math.sin(S.tNow * 6 + 1) * 0.08;
+    refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+    if (st.workT > 0) return;
+    const j = st.job; st.job = null; st.state = 'idle'; st.cool = 0.35;
+    if (!j) return;
+    if (j.type === 'check') {
+      const c = j.c;
+      if (c) c._mgrClaim = null;
+      if (j.seat.customer === c && c && c.check && !c.check.done) {
+        spawnFloat('🪪 야간매니저 검사!', [j.seat.x, 1.95, j.seat.z], '#c9b3ff', 1.1);
+        const pass = !!(c.data && c.data.correctPass);
+        S.stats.mgrChecks = (S.stats.mgrChecks || 0) + 1;
+        decideSeatID(c, pass, true, false);
+      }
+    } else if (j.type === 'complaint') {
+      resolveComplaint(j.comp.id, st);
+    }
+  }
+}
+
+/* ---------------------------------------------------------
+   주문 / 조리 / 서빙
+   --------------------------------------------------------- */
+function seatOrderPos(seat) { return [seat.x, 1.98, seat.z - 0.05]; }
+
+function startOrder(seat) {
+  const c = seat.customer;
+  if (!c) return;
+  const item = pick(MENU);
+  // v5: 손님이 주문하면 좌석이 아니라 '카운터 POS 주문 모니터' 대기열로 딱딱 접수!
+  const order = {
+    id: ++S.orderSeq, seatId: seat.id, item,
+    status: 'queued', patience: S.cfg.orderPatience, patienceMax: S.cfg.orderPatience,
+    burner: -1, traySlot: -1, progress: 0, t0: S.time
+  };
+  seat.order = order;
+  seat.state = 'waiting';
+  c.willOrder = false;
+  c.ordersTotal = (c.ordersTotal || 0) + 1;
+  if (c.ordersTotal > 1) S.stats.extraOrders = (S.stats.extraOrders || 0) + 1;
+  seat.eatItem = null;
+  S.orders.push(order);
+  // 띵동! 카운터 POS 알림 + 토스트 + POS 모니터 플로팅
+  try { Sound.posDing(); } catch (e) {}
+  toast('띵동! [' + seat.id + '번석] ' + item.name + ' 주문 들어왔습니다!', 'gold', 1700);
+  spawnFloat('🔔 ' + seat.id + '번 ' + item.icon + ' 주문!', [L.monX, 1.92, L.monOrderZ], item.accent || '#ffe14d', 1.1);
+  S.posNewT = 1.8;
+  alba.surpriseT = 0.45;   // 알바 놀람 모션
+  updatePosUi();
+}
+function cancelOrder(order) {
+  const i = S.orders.indexOf(order);
+  if (i >= 0) S.orders.splice(i, 1);
+  try { if (Cook.active && Cook.order === order) abortCook(); } catch (e) {}
+  if (order.burner >= 0) {
+    const b = W.burners[order.burner];
+    if (b.cooking === order) { b.cooking = null; b.ringMat.color.setHex(0x4a2410); b.glowMat.opacity = 0; b.steam.material.opacity = 0; b.pot.rotation.z = 0; }
+    order.burner = -1;
+  }
+  if (order.traySlot >= 0) { removeTrayDish(order.traySlot); order.traySlot = -1; }
+  if (alba.carry === order) { alba.carry = null; setBubble('carry', null); }
+  order.status = 'dead';
+  const seat = S.seats[order.seatId - 1];
+  if (seat && seat.order === order && seat.state !== 'dirty') seat.order = null;
+}
+function orderLost(seat, why) {
+  const order = seat.order;
+  if (order) cancelOrder(order);
+  const c = seat.customer;
+  if (!c) return;
+  S.stats.orderLost++;
+  S.combo = 0;
+  Sound.fail();
+  toast('😡 ' + seat.id + '번 손님이 화나서 나갔어요!', 'bad', 1500);
+  spawnFloat('😡', seatOrderPos(seat), '#ff7b88', 1.0);
+  startLeaving(seat, why);
+  updateComboHud();
+}
+
+function queuedOrders() {
+  return S.orders.filter((o) => o.status === 'queued').sort((a, b) => a.id - b.id);
+}
+function freeBurner() {
+  for (let i = 0; i < W.burners.length; i++) if (!W.burners[i].cooking) return i;
+  return -1;
+}
+function freeTraySlot() {
+  for (let i = 0; i < L.traySlots.length; i++) {
+    if (!W.trayDish[i] && !S.orders.some((o) => o.status === 'ready' && o.traySlot === i)) return i;
+  }
+  return -1;
+}
+
+function stationTap() {
+  // v5.2: 조리대 앞(조리실 입장 가능 구역의 화구 쪽)에 가까이 있을 때만 조리 시작!
+  if (S.mode !== 'playing' || S.modal) return;
+  if (!nearStove()) { toast('🍳 조리실 가스레인지 앞으로 걸어가서 조리하세요!', '', 1100); return; }
+  const q = queuedOrders();
+  const busyCount = S.orders.filter((o) => o.status === 'cooking' || o.status === 'ready').length;
+  if (q.length === 0) {
+    if (S.orders.some((o) => o.status === 'cooking')) { toast('🔥 조리 중...', '', 900); return; }
+    if (S.orders.some((o) => o.status === 'ready')) { toast('🍽️ 완성된 음식은 트레이에서 픽업해서 서빙!', 'gold', 1500); return; }
+    if (queuedComplaints().length) { toast('🚨 민원은 해당 좌석으로 가서 🛠️ 수리!', 'bad', 1300); return; }
+    toast('📝 대기 중인 주문이 없어요', '', 1000);
+    return;
+  }
+  if (freeBurner() < 0) { toast('🔥 화구가 꽉 찼어요!', 'bad', 1000); return; }
+  if (busyCount >= 3) { toast('🍽️ 접시가 가득! 먼저 배달하세요!', 'bad', 1300); return; }
+  const order = q.find(function (o) { return o.id === S.cookPick; }) || q[0];
+  doStartCook(order);
+}
+function doStartCook(order) {
+  if (S.mode !== 'playing' || S.modal) return;
+  if (!order || order.status !== 'queued') { toast('🍜 조리할 주문이 없어요!', '', 900); return; }
+  if (freeBurner() < 0) { toast('🔥 화구가 꽉 찼어요!', 'bad', 1000); return; }
+  if (S.orders.filter(function (o) { return o.status === 'cooking' || o.status === 'ready'; }).length >= 3) { toast('🍽️ 접시가 가득! 먼저 배달하세요!', 'bad', 1300); return; }
+  S.cookPick = 0;
+  try { Sound.tap(); Sound.unlock(); } catch (e) {}
+  runAlbaAction({ act: 'startCook', data: { orderId: order.id } });
+}
+function orderTapReady(seat) {
+  // v5.2: 완성된 음식은 조리실 트레이에서 직접 픽업(🍽️) → 해당 좌석으로 걸어가 서빙(🍽️)! (자동 이동 없음)
+  const order = S.orders.find((o) => o.seatId === seat.id && o.status === 'ready');
+  if (!order) return false;
+  toast('🍽️ 조리실 완성 트레이에서 🍽️ 픽업한 뒤 ' + seat.id + '번석에 서빙하세요!', 'gold', 1500);
+  return true;
+}
+function seatTap(seat) {
+  // v5.2: 좌석 탭·버블 탭·상황 버튼 공용 — 가까이 있을 때만 바로 상호작용 (자동 걷기 없음!)
+  if (S.mode !== 'playing' || S.modal || !seat) return;
+  const c = seat.customer;
+  if (albaDist(seat.sx, seat.sz) > INTERACT_R) {
+    toast('🚶 ' + seat.id + '번석까지 가까이 걸어가세요!', '', 900);
+    return;
+  }
+  const cnd = seatCandidate(seat);
+  if (cnd) {
+    if (cnd.kind === 'calm') alba.calmSeatId = seat.id;
+    try { Sound.unlock(); } catch (e) {}
+    cnd.fn();
+    return;
+  }
+  // 가까이 있지만 지금 당장 할 일이 없을 때 — 상태 안내만
+  if (c && c.angry) { alba.calmSeatId = seat.id; calmTap(seat); return; }
+  if (seat.state === 'ordering' && seat.order && seat.customer) {
+    seat.order.status = 'queued'; seat.state = 'waiting';
+    try { Sound.ui(); } catch (e) {}
+    toast('📝 ' + seat.id + '번 주문 접수!', 'gold', 1100);
+    return;
+  }
+  if (seat.state === 'waiting') {
+    const order = seat.order;
+    if (!order) return;
+    if (order.status === 'ready') { orderTapReady(seat); return; }
+    if (order.status === 'cooking') { toast('🔥 ' + order.seatId + '번 조리 중... 잠시만!', '', 1000); return; }
+    if (order.status === 'carried') {
+      if (alba.carry === order) { doDeliver(seat, order); return; }
+      toast('🍽️ 먼저 트레이에서 ' + order.seatId + '번 음식을 픽업!', '', 1100); return;
+    }
+    toast('🍜 아직 조리 전! 조리실 가스레인지 앞에서 🍳 조리!', 'gold', 1300);
+    return;
+  }
+  if (seat.state === 'eating') { toast('😋 맛있게 먹는 중!', '', 900); return; }
+  if (seat.state === 'seated') { toast(c && c.willOrder ? '🎮 게임에 집중 중... 곧 주문할 거예요' : '🎮 게임에 집중 중... ' + Math.ceil((c ? c.stayT : 0) / 2) + '분 더 이용!', '', 1000); return; }
+  if (seat.state === 'entering') { toast('🚶 손님이 자리로 가는 중!', '', 900); return; }
+  if (seat.state === 'empty') { toast('🪑 ' + seat.id + '번 빈자리', '', 800); return; }
+}
+function trayTap(orderId) {
+  if (S.mode !== 'playing' || S.modal) return;
+  const order = S.orders.find((o) => o.id === orderId && o.status === 'ready');
+  if (!order) return;
+  if (!nearTray()) { toast('🍽️ 조리실 완성 트레이 앞으로 가까이!', '', 1000); return; }
+  if (alba.carry) { toast('손에 이미 ' + alba.carry.seatId + '번 음식이 있어요!', 'bad', 1100); return; }
+  Sound.tap();
+  doPickup(order);
+}
+
+/* ---------------------------------------------------------
+   22:00 야간 신분증 검사 (좌석)
+   --------------------------------------------------------- */
+function assignSeatCheck(seat) {
+  const c = seat.customer;
+  if (!c || c.check) return;
+  c.check = { t: S.cfg.checkTime, dur: S.cfg.checkTime, done: false };
+}
+function failSeatCheck(seat) {
+  const c = seat.customer;
+  if (!c || !c.check) return;
+  c.check = null;
+  S.stats.checkMissed = (S.stats.checkMissed || 0) + 1;
+  c.stayT = Math.min(c.stayT, 14);
+  try { Sound.fail(); } catch (e) {}
+  toast('⏰ ' + seat.id + '번 신분증 검사 방치! 멘탈 -1', 'bad', 1500);
+  spawnFloat('⏰ 방치!', [seat.x, 1.75, seat.z], '#ff7b88', 1.0);
+  loseMental(1);
+}
+
+/* ---------------------------------------------------------
+   진상 (샷건) 손님
+   --------------------------------------------------------- */
+function trySpawnAngry() {
+  if (S.mode !== 'playing') return;
+  if (S.angries >= S.cfg.maxAngry) return;
+  const candidates = S.seats.filter((s) => s.customer && !s.customer.angry && !(s.customer.check && !s.customer.check.done) && (s.state === 'seated' || s.state === 'ordering' || s.state === 'waiting'));
+  if (candidates.length === 0) return;
+  const seat = pick(candidates);
+  const c = seat.customer;
+  c.angry = { t: S.cfg.angryDur, dur: S.cfg.angryDur, gauge: 0, max: 3, lastTap: 0 };
+  setCharFace(c, 'angry');
+  S.angries++;
+  Sound.slam(); shakeStage(); flash('red', 0.75);
+  toast('💢 ' + seat.id + '번석 손님이 키보드를 탕탕!!', 'bad', 1500);
+  spawnFloat('쾅!', seatOrderPos(seat), '#ff7b88', 0.9);
+}
+function angryFail(seat) {
+  const c = seat.customer;
+  if (!c || !c.angry) return;
+  c.angry = null;
+  S.angries = Math.max(0, S.angries - 1);
+  S.stats.calmMissed++;
+  S.combo = 0; updateComboHud();
+  Sound.slam(); shakeStage(); flash('red', 1);
+  const order = seat.order;
+  if (order) cancelOrder(order);
+  toast('😱 ' + seat.id + '번 진상 진정 실패! 멘탈 -1', 'bad', 1700);
+  startLeaving(seat, 'angry');
+  loseMental(1);
+}
+function calmInteract(seat) {
+  const c = seat.customer;
+  if (!c || !c.angry) return;
+  if (albaDist(seat.sx, seat.sz) > INTERACT_R) { toast('💢 ' + seat.id + '번 진상 손님에게 가까이!', '', 1000); return; }
+  alba.calmSeatId = seat.id;
+  Sound.tap();
+  calmTap(seat);
+}
+function calmTap(seat) {
+  const c = seat.customer;
+  if (!c || !c.angry) return;
+  const now = performance.now();
+  if (now - c.angry.lastTap < 170) return;
+  c.angry.lastTap = now;
+  c.angry.gauge = Math.min(c.angry.max, c.angry.gauge + 1);
+  Sound.calmTick();
+  spawnFloat(['🥤 콜라!', '🍹 진정!', '😤 흠...'][Math.min(2, c.angry.gauge - 1)], seatOrderPos(seat), '#ffe14d', 0.7);
+  if (c.angry.gauge >= c.angry.max) {
+    c.angry = null;
+    setCharFace(c, 'normal');
+    S.angries = Math.max(0, S.angries - 1);
+    S.stats.calmed++;
+    alba.calmSeatId = null;
+    Sound.calmDone(); flash('gold', 0.8);
+    spawnFloat('😊 진정 완료!', seatOrderPos(seat), '#7dffc4', 1.2);
+    toast('😊 진상 진정 성공! 보너스 +₩2,000', 'gold', 1500);
+  }
+}
+
+/* ---------------------------------------------------------
+   멘탈
+   --------------------------------------------------------- */
+function loseMental(n) {
+  if (S.mode !== 'playing') return;
+  S.mental = Math.max(0, S.mental - n);
+  updateHeartsHud(true);
+  if (S.mental <= 0) endShift('fired');
+}
+
+/* =========================================================
+   알바 행동 실행
+   ========================================================= */
+function runAlbaAction(step) {
+  const d = step.data || {};
+  if (step.act === 'takeOrder') {
+    const seat = S.seats[d.seatId - 1];
+    if (seat.state === 'ordering' && seat.order && seat.customer && !seat.customer.angry) {
+      seat.order.status = 'queued';
+      seat.state = 'waiting';
+      Sound.ui();
+      spawnFloat('📝 주문 접수!', seatOrderPos(seat), '#9fe8ff', 0.85);
+      toast('📝 ' + seat.id + '번 주문 접수! 주방 조리대를 탭!', 'gold', 1200);
+    }
+  } else if (step.act === 'startCook') {
+    const order = S.orders.find((o) => o.id === d.orderId);
+    if (!order || order.status !== 'queued') { toast('주문이 사라졌어요!', 'bad', 900); return; }
+    const b = freeBurner();
+    if (b < 0) { toast('🔥 화구가 꽉 찼어요!', 'bad', 1000); return; }
+    const burner = W.burners[b];
+    order.status = 'cooking'; order.burner = b; order.progress = 0;
+    burner.cooking = order;
+    burner.ringMat.color.setHex(order.item.cat === 'drink' ? 0x2a7fb8 : 0xff8a1a);
+    Sound.ui();
+    spawnFloat(order.item.icon + ' 조리 시작!', [burner.x, 1.5, burner.z], order.item.accent || '#ffb347', 0.8);
+    if (order.item.cat !== 'drink') { burner.glowMat.opacity = 0.5; }
+    openCookModal(order);
+  } else if (step.act === 'pickupReady') {
+    const order = S.orders.find((o) => o.id === d.orderId);
+    if (!order || order.status !== 'ready') { toast('접시에 음식이 없어요!', 'bad', 900); return; }
+    if (alba.carry) { toast('손에 이미 음식이 있어요!', 'bad', 900); return; }
+    doPickup(order);
+  } else if (step.act === 'deliver') {
+    const seat = S.seats[d.seatId - 1];
+    const order = S.orders.find((o) => o.id === d.orderId);
+    if (alba.carry && order && alba.carry === order && seat.order === order && seat.state === 'waiting' && order.status === 'carried') {
+      doDeliver(seat, order);
+    } else if (alba.carry) {
+      const dest = S.seats[alba.carry.seatId - 1];
+      if (dest && dest.order === alba.carry && dest.state === 'waiting' && alba.carry.status === 'carried') doDeliver(dest, alba.carry);
+      else dropCarry();
+    }
+  } else if (step.act === 'clean') {
+    const seat = S.seats[d.seatId - 1];
+    if (seat.state === 'dirty') doClean(seat);
+  } else if (step.act === 'calmEngage') {
+    const seat = S.seats[d.seatId - 1];
+    if (seat.customer && seat.customer.angry) {
+      alba.calmSeatId = seat.id;
+      toast('🥤 손님을 콕콕 탭해서 진정시키자! (3번!)', 'gold', 1200);
+    }
+  } else if (step.act === 'resolveComplaint') {
+    const comp = S.complaints.find(function (c) { return c.id === d.cid; });
+    if (comp && comp.status === 'queued') resolveComplaint(comp.id, null);
+    else toast('✅ 이미 해결된 민원이에요!', '', 900);
+  } else if (step.act === 'openID') {
+    const g = S.guests.find((x) => x.id === d.guestId);
+    if (g && g.state === 'waiting') openIDModal(g, 'door');
+    else toast('👀 손님이 이미 떠났어요!', '', 900);
+  } else if (step.act === 'checkSeat') {
+    const seat = S.seats[d.seatId - 1];
+    if (seat && seat.customer && seat.customer.check && !seat.customer.check.done) openIDModal(seat.customer, 'seat');
+    else toast('✅ 이미 검사가 끝난 손님이에요!', '', 900);
+  } else if (step.act === 'kiosk') {
+    Sound.coin();
+    spawnFloat('💳 무인 결제 키오스크 · 1시간 1,000원!', [alba.x, 1.62, alba.z], '#7dffc4', 1.1);
+    toast('💳 키오스크: 요금 충전 · 시간 선택 · 카드 결제 OK!', 'good', 1200);
+  } else if (step.act === 'counter') {
+    try { Sound.bell(); } catch (e) {}
+    spawnFloat('🧾 카운터 POS!', [alba.x, 1.9, alba.z], '#9fe8ff', 0.9);
+    if (posQueue().length) { openPosDrawer(); toast('🧾 카운터 POS — 주문·민원 ' + posQueue().length + '건 확인!', 'gold', 1300); }
+    else toast('🧾 카운터 POS — 대기 중인 주문·민원이 없어요!', '', 1100);
+  }
+}
+
+function doPickup(order) {
+  order.status = 'carried';
+  if (order.traySlot >= 0) { removeTrayDish(order.traySlot); order.traySlot = -1; }
+  alba.carry = order;
+  Sound.ui();
+  spawnFloat('🍽️ 픽업!', [alba.x, 1.55, alba.z], '#9fe8ff', 0.7);
+}
+function dropCarry() {
+  if (!alba.carry) return;
+  cancelOrder(alba.carry);
+  alba.carry = null;
+  toast('🤷 음식이 식어버렸어요...', 'bad', 1100);
+}
+function doDeliver(seat, order, by) {
+  const item = order.item;
+  const i = S.orders.indexOf(order);
+  if (i >= 0) S.orders.splice(i, 1);
+  order.status = 'done';
+  if (alba.carry === order) alba.carry = null;
+  if (by) order._carriedBy = by.defId;
+  S.stats.served++;
+  S.combo++;
+  S.maxCombo = Math.max(S.maxCombo, S.combo);
+  const bonus = S.combo >= 2 ? Math.min(1500, (S.combo - 1) * 300) : 0;
+  const tipMul = order.tipMul === undefined ? 1 : order.tipMul;
+  const baseTip = Math.round(item.tip * tipMul);
+  const cookBonus = order.bonusTip || 0;
+  S.stats.tips += baseTip + cookBonus;
+  S.stats.cookBonus = (S.stats.cookBonus || 0) + cookBonus;
+  if (order.cookGrade && order.cookGrade.perfect) S.stats.perfectCooks = (S.stats.perfectCooks || 0) + 1;
+  S.stats.comboBonus += bonus;
+  const gain = baseTip + cookBonus + bonus;
+  S.tips += gain;
+  seat.state = 'eating';
+  seat.order = null;
+  seat.eatItem = item;
+  seat.customer.eatT = S.cfg.eatTime;
+  try { Sound.coin(); } catch (e) {}
+  flash('gold', 0.55);
+  spawnFloat('+₩' + gain.toLocaleString('en-US'), [seat.x, 1.95, seat.z], '#ffe14d', 1.1);
+  if (by) toast('🤖 ' + by.tag + '가 ' + seat.id + '번석 ' + item.name + ' 서빙! +₩' + gain, 'good', 1100);
+  else if (order.cookGrade && order.cookGrade.perfect) toast('⭐ ' + order.cookGrade.label + ' ' + item.name + ' 서빙 완료! +₩' + gain, 'gold', 1300);
+  else if (order.cookGrade && order.cookGrade.tipMul !== undefined && order.cookGrade.tipMul < 0.7) toast('😅 ' + (order.cookGrade.label || '아쉬운') + ' ' + item.name + ' 서빙... +₩' + gain, '', 1200);
+  else if (S.combo >= 2) toast('🔥 ' + S.combo + '콤보! 팁 보너스 +₩' + bonus, 'gold', 1100);
+  else toast('😋 ' + item.name + ' 서빙 완료! +₩' + gain, 'good', 900);
+  updatePosUi();
+  updateComboHud(); updateMoneyHud();
+}
+
+function doClean(seat) {
+  seat.state = 'empty';
+  seat.dirtyGrp.visible = false;
+  S.stats.cleaned++;
+  Sound.clean();
+  flash('green', 0.45);
+  spawnFloat('✨ 깨끗!', [seat.x, 1.5, seat.z - 0.4], '#7dffc4', 0.95);
+  trySeatPassedGuests();
+}
+
+/* =========================================================
+   매 프레임 업데이트 (좌석 · 주방)
+   ========================================================= */
+function updateSeats(dt) {
+  for (let i = 0; i < W.seats.length; i++) {
+    const seat = W.seats[i];
+    const c = seat.customer;
+    if (seat.state === 'entering' && c) {
+      // 키오스크 결제 연출 잠깐 멈춤
+      if (c.kioskT > 0) {
+        c.kioskT -= dt;
+        c.phase += dt * 3;
+        c.group.position.set(c.x, Math.sin(c.phase) * 0.02, c.z);
+        c.group.rotation.y = angleLerp(c.group.rotation.y, 0, dt * 8);
+        c.refs.armL.rotation.x = lerp(c.refs.armL.rotation.x, -0.05, dt * 8);
+        c.refs.armR.rotation.x = lerp(c.refs.armR.rotation.x, 0.05, dt * 8);
+        if (c.kioskT <= 0) {
+          if (c.path[0] && c.path[0].kiosk) c.path.shift();
+          spawnFloat('💳 결제 완료! 입장~', [c.x, 1.58, c.z], '#7dffc4', 0.95);
+        }
+        continue;
+      }
+      const wp0 = c.path[0];
+      if (wp0 && wp0.kiosk && !c.kioskDone) {
+        if (dist2(c.x, c.z, wp0.x, wp0.z) < 0.34) {
+          c.kioskT = 0.85; c.kioskDone = true;
+          try { Sound.coin(); } catch (e) {}
+          spawnFloat('💳 1시간 충전!', [c.x, 1.56, c.z], '#9fe8ff', 0.95);
+          continue;
+        }
+      }
+      const done = moveWalker(c, dt, 2.1);
+      animateWalker(c, dt, !done);
+      if (done) {
+        poseSeated(c, seat);
+        seat.state = 'seated';
+        c.stayT = rnd(S.cfg.stayMin, S.cfg.stayMax);
+        c.stayMax = c.stayT;
+        c.ordersLeft = rndInt(1, 2);
+        c.willOrder = true;
+        c.orderWait = S.cfg.orderWaitBefore();
+        c.phase = 0;
+        // 22:00 방송 전에 들어와 앉은 손님인데 이미 야간이면 즉시 검사 대상
+        if (S.night && c.preNight && !c.check) assignSeatCheck(seat);
+      }
+      continue;
+    }
+    if (!c) {
+      if (seat.monGlowMat.opacity > 0) seat.monGlowMat.opacity = Math.max(0, seat.monGlowMat.opacity - dt * 3);
+      continue;
+    }
+    const refs = c.refs;
+    c.bobT += dt;
+    // v5: 민원 타이머 (자리에 앉아 게임 중인 손님이 가끔 민원을 접수)
+    if ((seat.state === 'seated' || seat.state === 'waiting' || seat.state === 'ordering' || seat.state === 'eating') && !c.angry) {
+      c.complainTimer -= dt;
+      if (c.complainTimer <= 0) {
+        c.complainTimer = S.cfg.complainEvery();
+        if (!seat.complaint && S.complaints.length < 3) {
+          if ((c.check && !c.check.done)) { /* 야간 신분증 검사 중엔 민원 보류 */ }
+          else issueComplaint(seat);
+        }
+      }
+    }
+    if (c.angry) {
+      setCharFace(c, 'angry');
+      const a = c.angry;
+      a.t -= dt;
+      const slam = Math.abs(Math.sin(S.tNow * 21));
+      refs.armR.rotation.x = -0.55 - slam * 1.55;
+      refs.armL.rotation.x = -0.55 - Math.abs(Math.cos(S.tNow * 21)) * 0.6;
+      c.group.position.x = seat.x + Math.sin(S.tNow * 44) * 0.02;
+      c.group.position.y = SEAT_Y;
+      seat.monGlowMat.color.setHex(0xff3040);
+      seat.monGlowMat.opacity = 0.3 + Math.abs(Math.sin(S.tNow * 17)) * 0.45;
+      if (c.check && !c.check.done) { c.check.t -= dt; if (c.check.t <= 0) failSeatCheck(seat); }
+      if (a.t <= 0) { angryFail(seat); continue; }
+      continue;
+    }
+    seat.monGlowMat.opacity = Math.max(0, seat.monGlowMat.opacity - dt * 3);
+    // 체류 시간 (현실 2분 = 게임 1시간)
+    c.stayT = Math.max(0, c.stayT - dt);
+    if (c.check && !c.check.done) {
+      c.check.t -= dt;
+      if (c.check.t <= 0) failSeatCheck(seat);
+    }
+    // PC 이용 수익 적립 (좌석 이용료 시간당 1,500원 = 현실 120초당 1,500원)
+    S.stats.pcRev += dt * (S.cfg.pcRatePerHour / TIME_SCALE.secPerGameHour);
+    S.stats.seatSec = (S.stats.seatSec || 0) + dt;
+    if (seat.state === 'seated') {
+      c.orderWait -= dt;
+      // v5: 타이핑 애니메이션 (양손이 키보드를 톡톡 + 고개 살짝 끄덕)
+      refs.armL.rotation.x = -0.58 + Math.sin(c.bobT * 13) * 0.055;
+      refs.armR.rotation.x = -0.58 + Math.sin(c.bobT * 13 + 1.7) * 0.06;
+      refs.armL.rotation.z = 0.08 + Math.sin(c.bobT * 6.5) * 0.03;
+      refs.armR.rotation.z = -0.08 - Math.sin(c.bobT * 6.5 + 0.8) * 0.03;
+      if (refs.headGrp) refs.headGrp.rotation.x = 0.05 + Math.sin(c.bobT * 2.6) * 0.035;
+      c.group.position.y = SEAT_Y + Math.sin(c.bobT * 2.2) * 0.012;
+      if (c.willOrder && c.orderWait <= 0) startOrder(seat);
+      else if (c.stayT <= 0) {
+        spawnFloat('🚪 이용시간 종료~', [seat.x, 1.72, seat.z + 0.2], '#cfd8ff', 0.9);
+        startLeaving(seat, 'done');
+        trySeatPassedGuests();
+      }
+    } else if (seat.state === 'ordering' || seat.state === 'waiting') {
+      const o = seat.order;
+      // v5: 기다리며 초조한 타이핑 (좌우 번갈아 톡톡)
+      refs.armL.rotation.x = -0.58 + Math.sin(c.bobT * 10) * 0.05;
+      refs.armR.rotation.x = -0.58 + Math.sin(c.bobT * 10 + 1.5) * 0.055;
+      refs.armL.rotation.z = 0.08; refs.armR.rotation.z = -0.08;
+      if (refs.headGrp) refs.headGrp.rotation.x = 0.04 + Math.sin(c.bobT * 3.1) * 0.03;
+      c.group.position.y = SEAT_Y + Math.sin(c.bobT * 2.2) * 0.012;
+      if (o && o.status !== 'dead') {
+        o.patience -= dt;
+        if (o.patience <= 0) { orderLost(seat, 'timeout'); }
+      }
+    } else if (seat.state === 'eating') {
+      c.eatT -= dt;
+      if (c._eatFxT === undefined) c._eatFxT = 0;
+      c._eatFxT -= dt;
+      if (c._eatFxT <= 0) {
+        c._eatFxT = rnd(0.16, 0.28);
+        emitSteamPuff(seat.x, 1.03, seat.z - 0.35, false);
+        emitFoodBits(seat.x + 0.02, 1.0, seat.z - 0.35, (seat.eatItem && seat.eatItem.id) || 'shin');
+      }
+      const eat = Math.sin(S.tNow * 13);
+      refs.armR.rotation.x = -0.55 - (0.6 + eat * 0.35);
+      refs.armL.rotation.x = -0.62;
+      c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 13)) * 0.02;
+      if (c.eatT <= 0) {
+        c.eatT = 0;
+        if (c.stayT > 6 && c.ordersLeft > 0) {
+          // 먹고 나서도 계속 게임하다가 추가 주문!
+          c.ordersLeft--;
+          c.willOrder = true;
+          c.orderWait = S.cfg.orderWaitAfter();
+          seat.state = 'seated';
+          seat.eatItem = null;
+          spawnFloat(pick(['🍜 하나 더!', '🥤 목마르다', '🍝 또 시킬래', '🎮 한 판 더!']), [seat.x, 1.76, seat.z], '#9fe8ff', 1.0);
+          try { Sound.ui(); } catch (e) {}
+        } else {
+          spawnFloat('🚪 나간다~', [seat.x, 1.7, seat.z + 0.2], '#cfd8ff', 0.9);
+          startLeaving(seat, 'done');
+          trySeatPassedGuests();
+        }
+      }
+    }
+  }
+}
+
+function updateBurners(dt) {
+  for (let bi = 0; bi < W.burners.length; bi++) {
+    const b = W.burners[bi];
+    const on = !!b.cooking;
+    if (on) {
+      const o = b.cooking;
+      const isDrink = o.item && o.item.cat === 'drink';
+      b.glowMat.opacity = isDrink ? 0.0 : (0.5 + Math.sin(S.tNow * 9 + bi) * 0.22);
+      b.pot.rotation.z = isDrink ? 0 : Math.sin(S.tNow * 6 + bi) * 0.04;
+      b.pot.position.y = 0.995 + (isDrink ? 0 : Math.abs(Math.sin(S.tNow * 7 + bi)) * 0.014);
+      b.steam.material.opacity = lerp(b.steam.material.opacity, isDrink ? 0 : 0.72, clamp(dt * 7, 0, 1));
+    } else {
+      b.glowMat.opacity = Math.max(0, b.glowMat.opacity - dt * 4);
+      b.pot.rotation.z = lerp(b.pot.rotation.z, 0, dt * 8);
+      if (b.ringMat.color.getHex() !== 0x4a2410) b.ringMat.color.setHex(0x4a2410);
+      b.steam.material.opacity = lerp(b.steam.material.opacity, b.demoSteam ? 0.72 : 0, clamp(dt * 7, 0, 1));
+    }
+    if (b.steam.material.opacity > 0.02) {
+      for (let k = 0; k < b.steamCount; k++) {
+        const v = b.steamVel[k];
+        v.p += dt * (0.42 + (k % 5) * 0.05);
+        if (v.p >= 1) { v.p = 0; b.steamPos[k * 3] = rnd(-0.13, 0.13); b.steamPos[k * 3 + 2] = rnd(-0.13, 0.13); }
+        b.steamPos[k * 3 + 1] = v.p * 1.05;
+        b.steamPos[k * 3] += Math.sin(S.tNow * 3 + k) * dt * 0.03 + v.x * dt;
+        b.steamPos[k * 3 + 2] += v.z * dt;
+      }
+      b.steam.geometry.attributes.position.needsUpdate = true;
+    }
+    if (on) {
+      b._sndT = (b._sndT === undefined ? 0 : b._sndT) - dt;
+      if (b._sndT <= 0) { b._sndT = rnd(0.28, 0.5); Sound.cookBlip(); }
+      b._puffT = (b._puffT === undefined ? 0 : b._puffT) - dt;
+      if (b._puffT <= 0) {
+        b._puffT = rnd(0.1, 0.2);
+        emitSteamPuff(b.x, 1.2, b.z, true);
+        if (b.cooking && b.cooking.progress > 0.12) emitBoilBubble(b.x, 1.16, b.z);
+      }
+    }
+  }
+}
+function finishCook(b, o, grade) {
+  if (b) {
+    b.cooking = null;
+    b.ringMat.color.setHex(0x4a2410);
+    b.glowMat.opacity = 0;
+    b.steam.material.opacity = 0;
+    b.pot.rotation.z = 0;
+  }
+  let slot = freeTraySlot();
+  if (slot < 0) slot = 0;
+  o.status = 'ready'; o.traySlot = slot; o.progress = 1;
+  o.cookGrade = grade || null;
+  o.bonusTip = grade ? (grade.bonus || 0) : 0;
+  o.tipMul = grade ? (grade.tipMul || 1) : 1;
+  removeTrayDish(slot);
+  const mesh = makeDishMesh(o.item);
+  const tp = L.traySlots[slot];
+  mesh.position.set(tp.x, 1.002, tp.z);
+  mesh.rotation.y = rnd(-0.5, 0.5);
+  scene.add(mesh);
+  W.trayDish[slot] = mesh;
+  try { Sound.ready(); } catch (e) {}
+  spawnFloat(o.item.icon + ' 완성!', [tp.x, 1.36, tp.z], '#7dffc4', 1.0);
+  if (grade && grade.perfect) {
+    toast('⭐ ' + (grade.label || '완벽!') + ' 서빙하면 +₩' + (grade.bonus || 0) + ' 팁!', 'gold', 1500);
+    emitSparkBurst(tp.x, 1.28, tp.z, 20);
+  } else if (grade && grade.key === 'ok') {
+    toast('🍽️ ' + o.item.name + ' 완성! 접시에 올렸어요', 'good', 1100);
+  } else if (grade) {
+    toast('😅 ' + o.item.name + ' 완성... ' + (grade.sub || ''), '', 1300);
+  } else {
+    toast('🍽️ ' + o.item.name + ' 완성!', 'good', 1000);
+  }
+}
+
+/* =========================================================
+   🍜 조리 미니게임 모달 (라면 · 짜파게티 · 치킨마요)
+   - 재료 톡톡 → 물 붓기(꾹/탭) → 불 끄기 타이밍(꼬들면 황금 존)
+   - 치킨마요: 밥 → 치킨 → 마요+데리야끼 3탭
+   - 모달이 열린 동안 월드 시간은 완전히 일시정지
+   ========================================================= */
+const cookModalEl = $('cook-modal');
+/* =========================================================
+   🍜 v4 조리 미니게임 (카테고리별 리얼 조리)
+   - 국물라면: 물 붓기 → 면→스프→토핑 → 불 끄기!(꼬들면 존)
+   - 볶음라면: 물+면 끓이기 → 물 버리기(10~25% 남기기) → 액상스프 → 볶기 톡톡 x4
+   - 음료: 얼음 톡톡(핫식스는 칙! 캔 따기) → 음료 따르기(75~92%, 퍼펙트 78~90%)
+   - 치킨마요: 밥→지단→치킨→마요+데리야끼 / 소떡소떡: 떡→소시지→앞뒤 굽기→양념 소스
+   - 모달이 열린 동안 월드 시간·주문 인내심은 완전히 일시정지
+   ========================================================= */
+const HOLD_RATE = { water: 55, drain: 34, pour: 52, sauce: 46 };  // v5.3: 음료 따르기 24→52 %/s (×2.17 더 빠르게!)
+const POUR_BAND = { lo: 72, hi: 94, perfectLo: 77, perfectHi: 91 };   // v5.3: 75~92 / 78~90 → 72~94 / 77~91 (여유 +5%p)
+const Cook = {
+  active: false, order: null, item: null, cat: 'soup', phase: 'idle',
+  added: {}, stage: 0, hold: false, holdT0: 0, holdBase: 0, holdSndT: 0,
+  water: 0, waterOver: false, waterGood: false,
+  boil: 0, boilT0: 0, boilDur: 2.4, zoneLo: 0.66, zoneHi: 0.86, boilGrade: null,
+  boilSndT: 0, puffT: 0,
+  drainOver: false, stirCount: 0, iceCount: 0, canOpened: false, cup: 0, cupOver: false,
+  result: null, resultT: 0, resultT0: 0, resultDur: 1050, closing: false,
+  wait: null, pourSndT: 0
+};
+const COOK_STEPS = {
+  soup: ['① 물 붓기', '② 면→스프→토핑', '③ 불 끄기!'],
+  stir: ['① 물+면 끓이기', '② 물 버리기', '③ 스프+볶기'],
+  drinkIce: ['① 얼음 톡톡', '② 음료 따르기'],
+  drinkCan: ['① 칙! 캔 따기', '② 음료 따르기'],
+  chicken: ['① 밥', '② 지단', '③ 치킨', '④ 마요+데리야끼'],
+  sotteok: ['① 떡→소시지', '② 앞뒤 굽기', '③ 양념 붓질']
+};
+function cookSteps() {
+  const it = Cook.item; if (!it) return COOK_STEPS.soup;
+  if (it.cat === 'soup') return COOK_STEPS.soup;
+  if (it.cat === 'stir') return COOK_STEPS.stir;
+  if (it.cat === 'drink') return it.can ? COOK_STEPS.drinkCan : COOK_STEPS.drinkIce;
+  if (it.mini === 'chicken') return COOK_STEPS.chicken;
+  return COOK_STEPS.sotteok;
+}
+function cookStepIndex() {
+  const it = Cook.item; if (!it) return 0;
+  const ph = Cook.phase;
+  if (it.cat === 'soup') return ph === 'water' ? 0 : ph === 'ingredients' ? 1 : ph === 'boil' ? 2 : 3;
+  if (it.cat === 'stir') {
+    if (ph === 'drain') return 1;
+    if (ph === 'sauce' || ph === 'stir') return 2;
+    if (ph === 'result') return 3;
+    return 0;
+  }
+  if (it.cat === 'drink') return (ph === 'prep' || ph === 'can') ? 0 : ph === 'pour' ? 1 : 2;
+  if (it.mini === 'chicken') return ph === 'stack' ? Math.min(3, Cook.stage) : 4;
+  if (ph === 'stack') return 0;
+  if (ph === 'grill') return 1;
+  if (ph === 'sauce') return 2;
+  return 3;
+}
+function getWaterBand() { return Cook.cat === 'stir' ? { lo: 55, hi: 78, over: 84 } : { lo: 60, hi: 82, over: 84 }; }
+function cookPotPos() {
+  const order = Cook.order;
+  if (order && order.burner >= 0 && W.burners[order.burner]) return [W.burners[order.burner].x, 1.16, W.burners[order.burner].z];
+  return [1.1, 1.16, 4.22];
+}
+function renderCookSteps() {
+  const labels = cookSteps();
+  const cur = cookStepIndex();
+  let html = '';
+  for (let i = 0; i < labels.length; i++) {
+    const cls = i < cur ? 'done' : (i === cur ? 'on' : '');
+    html += '<span class="cs-chip ' + cls + '">' + (i < cur ? '✓ ' : '') + labels[i] + '</span>';
+  }
+  $('cook-steps').innerHTML = html;
+}
+function cookBtn(act, label, cls) {
+  return '<button type="button" class="cook-btn ' + (cls || '') + '" data-act="' + act + '">' + label + '</button>';
+}
+function nudgeCook(msg) {
+  try {
+    const w = cookModalEl.querySelector('.cook-wrap');
+    if (w) { w.classList.remove('shake'); void w.offsetWidth; w.classList.add('shake'); }
+    if (msg) $('cook-hint').textContent = msg;
+  } catch (e) {}
+}
+function popPot() {
+  try {
+    const p = $('pot');
+    if (!p) return;
+    p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop');
+  } catch (e) {}
+}
+function setPotTarget(show, lo, hi, label) {
+  const t = $('pot-target');
+  if (!t) return;
+  t.classList.toggle('hidden', !show);
+  if (show) {
+    t.style.bottom = lo + '%';
+    t.style.height = Math.max(2, hi - lo) + '%';
+    t.setAttribute('data-label', label || '적정 수위');
+  }
+}
+function setCupTarget(show, lo, hi, label) {
+  const t = $('cup-target');
+  if (!t) return;
+  t.classList.toggle('hidden', !show);
+  if (show) {
+    t.style.bottom = (7 + lo * 0.84) + '%';
+    t.style.height = ((hi - lo) * 0.84) + '%';
+    if (label) t.setAttribute('data-label', label);
+  }
+}
+function showTiming(gold, left, right) {
+  const timing = $('cook-timing');
+  timing.classList.remove('hidden');
+  const zone = $('timing-zone');
+  if (zone) { zone.style.left = (Cook.zoneLo * 100) + '%'; zone.style.width = ((Cook.zoneHi - Cook.zoneLo) * 100) + '%'; }
+  const g = $('timing-g'); if (g) g.textContent = gold;
+  const l = $('timing-l'); if (l) l.textContent = left;
+  const r = $('timing-r'); if (r) r.textContent = right;
+}
+function updateCupIce() {
+  const el = $('cup-ice');
+  if (!el) return;
+  let html = '';
+  for (let i = 0; i < Cook.iceCount; i++) html += '<i></i>';
+  el.innerHTML = html;
+}
+function bindHoldBtn() {
+  const b = $('btn-hold');
+  if (!b) return;
+  b.addEventListener('pointerdown', function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    beginHold();
+    try { if (b.setPointerCapture) b.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  b.addEventListener('pointerup', function (e) { if (e && e.preventDefault) e.preventDefault(); endHold(false); });
+  b.addEventListener('pointercancel', function () { endHold(false); });
+  b.addEventListener('pointerleave', function () { if (Cook.hold) endHold(false); });
+  b.addEventListener('touchstart', function (e) { if (e && e.preventDefault) e.preventDefault(); beginHold(); }, { passive: false });
+  b.addEventListener('touchend', function (e) { if (e && e.preventDefault) e.preventDefault(); endHold(false); }, { passive: false });
+  b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+}
+function setCookPhase(phase) {
+  Cook.phase = phase;
+  Cook.hold = false; Cook.wait = null;
+  if (phase === 'water') { Cook.water = 0; Cook.waterOver = false; Cook.holdSndT = 0; Cook.holdBase = 0; }
+  if (phase === 'boil') {
+    if (Cook.cat === 'stir') { Cook.boilDur = 1.7; Cook.zoneLo = 0.64; Cook.zoneHi = 0.86; }
+    else { Cook.boilDur = 2.4; Cook.zoneLo = 0.66; Cook.zoneHi = 0.86; }
+    Cook.boil = 0; Cook.boilT0 = performance.now(); Cook.boilSndT = 0; Cook.puffT = 0;
+  }
+  if (phase === 'grill') { Cook.boilDur = 2.0; Cook.zoneLo = 0.58; Cook.zoneHi = 0.86; Cook.boil = 0; Cook.boilT0 = performance.now(); Cook.boilSndT = 0; Cook.puffT = 0; }
+  if (phase === 'pour') { Cook.cup = 0; Cook.cupOver = false; Cook.holdSndT = 0; Cook.holdBase = 0; }
+  if (phase === 'sauce' && Cook.cat === 'side') { Cook.water = 0; Cook.holdSndT = 0; Cook.holdBase = 0; }
+  if (phase === 'drain' || phase === 'sauce') { Cook.holdSndT = 0; Cook.holdBase = Cook.water; }
+  if (phase === 'stir') { Cook.stirCount = 0; }
+  renderCookPhase();
+}
+function renderCookPhase() {
+  renderCookSteps();
+  const a = $('cook-actions');
+  const hint = $('cook-hint');
+  const timing = $('cook-timing');
+  const pot = $('pot');
+  const cup = $('cup');
+  const item = Cook.item;
+  const cat = Cook.cat, ph = Cook.phase;
+  timing.classList.add('hidden');
+  const isDrink = cat === 'drink';
+  if (pot) pot.classList.toggle('hidden', isDrink);
+  if (cup) cup.classList.toggle('hidden', !isDrink);
+  if (!isDrink) setPotTarget(false); else setCupTarget(false);
+  a.innerHTML = '';
+  if (cat === 'soup') {
+    if (ph === 'water') {
+      const b = getWaterBand();
+      setPotTarget(true, b.lo, b.hi, '적정 ' + b.lo + '~' + b.hi + '%');
+      a.innerHTML = '<button type="button" class="cook-btn pour" id="btn-hold" data-act="pour">💧 꾹 눌러서 물 붓기</button>';
+      hint.textContent = '냄비에 물을 적정선(' + b.lo + '~' + b.hi + '%)까지 붓자! 꾹 누르고 손을 떼!';
+      bindHoldBtn();
+    } else if (ph === 'ingredients') {
+      const defs = [['noodle', '🍜 면'], ['soup', '🧂 스프'], ['top', (item.topIcon || '🥬') + ' ' + item.topping]];
+      let html = '';
+      for (let i = 0; i < 3; i++) {
+        const done = Cook.stage > i, cur = Cook.stage === i;
+        html += cookBtn(defs[i][0], (done ? '✅ ' : '') + defs[i][1], done ? 'done' : (cur ? 'go' : 'locked'));
+      }
+      a.innerHTML = html;
+      hint.textContent = Cook.stage === 0 ? '끓는 물에 면을 먼저! → 스프 → ' + item.topping : Cook.stage === 1 ? '면 넣었어! 이제 스프를 넣어!' : '마지막으로 ' + item.topIcon + ' ' + item.topping + ' 토핑!';
+    } else if (ph === 'boil') {
+      showTiming('꼬들면 존', '설익음', '퍼짐');
+      a.innerHTML = cookBtn('fireoff', '🔥 불 끄기!', 'fire');
+      hint.textContent = '초록색 꼬들면 존에서 불 끄기! (+₩800)';
+    }
+  } else if (cat === 'stir') {
+    if (ph === 'water') {
+      const b = getWaterBand();
+      setPotTarget(true, b.lo, b.hi, '적정 ' + b.lo + '~' + b.hi + '%');
+      a.innerHTML = '<button type="button" class="cook-btn pour" id="btn-hold" data-act="pour">💧 꾹 눌러서 물 붓기</button>';
+      hint.textContent = '볶음면은 물이 적게! 적정선(' + b.lo + '~' + b.hi + '%)까지 부어!';
+      bindHoldBtn();
+    } else if (ph === 'noodle') {
+      a.innerHTML = cookBtn('noodle', '🍝 면 넣기', 'go');
+      hint.textContent = '끓는 물에 면을 넣고 짧게 끓이자!';
+    } else if (ph === 'boil') {
+      showTiming('꼬들면 존', '설익음', '퍼짐');
+      a.innerHTML = cookBtn('fireoff', '🔥 불 끄기!', 'fire');
+      hint.textContent = '짧은 게이지! 꼬들면 존에서 불 끄기!';
+    } else if (ph === 'drain') {
+      setPotTarget(true, 10, 25, '10~25% 남기기');
+      a.innerHTML = '<button type="button" class="cook-btn drain" id="btn-hold" data-act="drain">💧 물 쪼르르~ (꾹!)</button>';
+      hint.textContent = Cook.hold ? '쪼르르~ 물이 빠지는 중! 25% 이하에서 손을 떼!' : '냄비를 기울여 물 버리기! 남은 물 10~25%가 베스트!';
+      bindHoldBtn();
+    } else if (ph === 'sauce') {
+      setPotTarget(true, 10, 25, '남은 물 10~25%');
+      a.innerHTML = cookBtn('sauce', '🥫 ' + (item.topping || '액상스프') + ' 넣기', 'go');
+      hint.textContent = '액상스프를 넣을 타이밍!';
+    } else if (ph === 'stir') {
+      a.innerHTML = '<button type="button" class="cook-btn stir" data-act="stir">🥄 볶기 톡톡! (' + Cook.stirCount + '/4)</button>';
+      hint.textContent = '톡톡톡! 4번 볶아서 마무리! (' + Cook.stirCount + '/4)';
+    }
+  } else if (cat === 'drink') {
+    if (ph === 'prep') {
+      if (Cook.iceCount === 0) {
+        a.innerHTML = '<button type="button" class="cook-btn ice" data-act="ice">🧊 얼음 톡톡! (1/2)</button>';
+        hint.textContent = '컵에 얼음을 톡톡 넣자! (1~2개)';
+      } else {
+        a.innerHTML = '<button type="button" class="cook-btn ice" data-act="ice">🧊 하나 더!</button>' + cookBtn('topour', '🥤 따르기 →', 'go');
+        hint.textContent = '얼음 1개 완료! 하나 더 넣거나 바로 따르자!';
+      }
+    } else if (ph === 'can') {
+      a.innerHTML = '<button type="button" class="cook-btn can" data-act="can">🥫 칙! 캔 따기</button>';
+      hint.textContent = '핫식스 캔을 칙! 하고 따자!';
+    } else if (ph === 'pour') {
+      setCupTarget(true, POUR_BAND.lo, POUR_BAND.hi, '적정선 ' + POUR_BAND.lo + '~' + POUR_BAND.hi + '%');
+      a.innerHTML = '<button type="button" class="cook-btn pour" id="btn-hold" data-act="pour">🥤 꾹 눌러서 음료 따르기</button>';
+      hint.textContent = '적정선(' + POUR_BAND.lo + '~' + POUR_BAND.hi + '%)까지 꾹 눌러 붓고 손을 떼! ' + POUR_BAND.perfectLo + '~' + POUR_BAND.perfectHi + '%면 퍼펙트 +₩500!';
+      bindHoldBtn();
+    }
+  } else if (cat === 'side' && item.mini === 'chicken') {
+    const defs = [['rice', '🍚 밥'], ['egg', '🥚 지단/계란'], ['chicken', '🍗 치킨'], ['sauce', '🥫 마요+데리야끼']];
+    let html = '';
+    for (let i = 0; i < 4; i++) {
+      const done = Cook.stage > i, cur = Cook.stage === i;
+      html += cookBtn(defs[i][0], (done ? '✅ ' : '') + defs[i][1], done ? 'done' : (cur ? 'go' : 'locked'));
+    }
+    a.innerHTML = html;
+    hint.textContent = ['① 밥을 깔자!', '② 지단/계란을 올려!', '③ 치킨을 듬뿍!', '④ 마요+데리야끼 마무리!'][Math.min(3, Cook.stage)];
+  } else if (cat === 'side' && item.mini === 'sotteok') {
+    if (ph === 'stack') {
+      const defs = [['tteok', '🍡 떡'], ['sausage', '🌭 소시지']];
+      let html = '';
+      for (let i = 0; i < 2; i++) {
+        const done = Cook.stage > i, cur = Cook.stage === i;
+        html += cookBtn(defs[i][0], (done ? '✅ ' : '') + defs[i][1], done ? 'done' : (cur ? 'go' : 'locked'));
+      }
+      a.innerHTML = html;
+      hint.textContent = Cook.stage === 0 ? '꼬치에 떡을 먼저 끼워!' : '이제 소시지를 끼워!';
+    } else if (ph === 'grill') {
+      showTiming('노릇노릇 존', '덜 구움', '탐');
+      a.innerHTML = cookBtn('fireoff', '🔥 앞뒤로 굽기 → 불 끄기!', 'fire');
+      hint.textContent = '초록색 노릇노릇 존에서 불 끄기! (+₩500)';
+    } else if (ph === 'sauce') {
+      setPotTarget(true, 65, 88, '소스 65~88%');
+      a.innerHTML = '<button type="button" class="cook-btn saucebtn" id="btn-hold" data-act="sauce">🌶️ 양념 소스 붓질 (꾹!)</button>';
+      hint.textContent = '양념 소스를 골고루! 적정선(65~88%)에서 손을 떼!';
+      bindHoldBtn();
+    }
+  } else if (ph === 'result') {
+    a.innerHTML = '';
+  }
+  updatePotVisual();
+}
+function updatePotVisual() {
+  const w = $('pot-water');
+  if (w) w.style.height = clamp(Cook.water, 0, 100).toFixed(0) + '%';
+  const stuff = $('pot-stuff');
+  const item = Cook.item;
+  const cat = Cook.cat;
+  if (stuff && item) {
+    let t = '';
+    if (cat === 'soup') {
+      if (Cook.stage > 0) t += '🍜';
+      if (Cook.stage > 1) t += ' 🧂';
+      if (Cook.stage > 2) t += ' ' + (item.topIcon || '🥬');
+      if (!t) t = Cook.water > 0 ? '💧' : '🥢';
+    } else if (cat === 'stir') {
+      if (Cook.stage >= 1) t += '🍝';
+      if (Cook.stage >= 2) t += ' ' + (item.topIcon || '🥫');
+      if (!t) t = Cook.water > 0 ? '💧' : '🥢';
+    } else if (cat === 'side' && item.mini === 'chicken') {
+      const arr = ['🥣', '🍚', '🍚 🥚', '🍚 🥚 🍗', '🍚 🥚 🍗 🥫'];
+      t = arr[Math.min(4, Cook.stage)];
+    } else if (cat === 'side') {
+      const arr = ['🥢', '🍡', '🍡 🌭'];
+      t = arr[Math.min(2, Cook.stage)];
+      if (Cook.phase === 'sauce' || Cook.phase === 'result') t = '🍡 🌭 🌶️';
+    }
+    stuff.textContent = t;
+  }
+  const pot = $('pot');
+  if (pot) {
+    const ph = Cook.phase;
+    const isSauce = (cat === 'stir' && (ph === 'sauce' || ph === 'stir')) || (cat === 'side' && item && item.mini === 'sotteok' && ph === 'sauce');
+    let boiling = false;
+    if (cat === 'soup') boiling = (ph === 'ingredients' || ph === 'boil');
+    else if (cat === 'stir') boiling = (ph === 'noodle' || ph === 'boil' || ph === 'stir');
+    else if (cat === 'side' && item && item.mini === 'sotteok') boiling = (ph === 'grill');
+    pot.classList.toggle('has-water', Cook.water > 0);
+    pot.classList.toggle('water-over', !!Cook.waterOver);
+    pot.classList.toggle('tilting', ph === 'drain');
+    pot.classList.toggle('draining', ph === 'drain' && Cook.hold);
+    pot.classList.toggle('sauce', !!isSauce);
+    pot.classList.toggle('boiling', boiling && !(ph === 'drain'));
+  }
+  const cup = $('cup');
+  if (cup) {
+    cup.classList.toggle('overflow', !!Cook.cupOver);
+    const liq = $('cup-liquid');
+    if (liq) {
+      liq.style.height = clamp(Cook.cup * 0.84, 0, 84).toFixed(1) + '%';
+      liq.style.setProperty('--liq', (item && item.liquid) ? item.liquid : '#5a2410');
+    }
+    const pct = $('cup-pct');
+    if (pct) pct.textContent = Math.round(clamp(Cook.cup, 0, 100)) + '%';
+  }
+  updateTimingVisual();
+}
+function updateTimingVisual() {
+  const fill = $('timing-fill');
+  const needle = $('timing-needle');
+  const pct = clamp(Cook.boil, 0, 1) * 100;
+  if (fill) fill.style.width = pct.toFixed(1) + '%';
+  if (needle) needle.style.left = pct.toFixed(1) + '%';
+}
+function openCookModal(order) {
+  if (!order || S.mode !== 'playing') return;
+  try { closePosDrawer(); } catch (e) {}
+  const item = order.item;
+  Cook.active = true;
+  Cook.order = order;
+  Cook.item = item;
+  Cook.cat = item.cat;
+  Cook.phase = 'idle';
+  Cook.added = {}; Cook.stage = 0;
+  Cook.hold = false; Cook.wait = null;
+  Cook.water = 0; Cook.waterOver = false; Cook.waterGood = false;
+  Cook.boil = 0; Cook.boilT0 = 0; Cook.boilGrade = null;
+  Cook.drainOver = false; Cook.stirCount = 0; Cook.iceCount = 0; Cook.canOpened = false;
+  Cook.cup = 0; Cook.cupOver = false;
+  Cook.result = null; Cook.resultT = 0; Cook.closing = false; Cook.puffT = 0;
+  S.modal = 'cook';
+  try { toastRoot.innerHTML = ''; } catch (e) {}
+  $('cook-icon').textContent = item.icon;
+  $('cook-name').textContent = item.name;
+  $('cook-seat').textContent = order.seatId + '번';
+  $('cook-stars').textContent = '';
+  $('cook-result').classList.add('hidden');
+  updateCupIce();
+  cookModalEl.classList.remove('hidden');
+  let first = 'water';
+  if (item.cat === 'drink') first = item.can ? 'can' : 'prep';
+  else if (item.cat === 'side') first = 'stack';
+  setCookPhase(first);
+  try { Sound.ui(); } catch (e) {}
+}
+function abortCook() {
+  Cook.active = false; Cook.order = null; Cook.phase = 'idle'; Cook.hold = false; Cook.wait = null; Cook.closing = true;
+  try { cookModalEl.classList.add('hidden'); } catch (e) {}
+  if (S.modal === 'cook') S.modal = null;
+}
+/* ---- 홀드(꾹 누르기) 조작: 물 붓기 · 물 버리기 · 음료 따르기 · 소스 붓질 ---- */
+function beginHold() {
+  if (!Cook.active || Cook.hold) return;
+  const ph = Cook.phase;
+  if (!(ph === 'water' || ph === 'drain' || ph === 'pour' || ph === 'sauce')) return;
+  if (ph === 'sauce' && Cook.cat !== 'side') return;
+  try { Sound.unlock(); } catch (e) {}
+  Cook.hold = true; Cook.holdT0 = performance.now(); Cook.holdSndT = 0;
+  Cook.holdBase = (ph === 'pour') ? Cook.cup : Cook.water;
+  const btn = $('btn-hold'); if (btn) btn.classList.add('holding');
+  const pot = $('pot'); if (pot && ph === 'drain') pot.classList.add('draining');
+  if (ph === 'water') { Cook.waterOver = false; }
+  if (ph === 'pour') { Cook.cupOver = false; }
+  if (ph === 'drain') { try { Sound.drain(); } catch (e) {} }
+  else { try { Sound.pour(); } catch (e) {} }
+  if (ph === 'drain') renderCookHint('쪼르르~ 물이 빠지는 중! 25% 이하에서 손을 떼!');
+  updatePotVisual();
+}
+function renderCookHint(txt) { const h = $('cook-hint'); if (h) h.textContent = txt; }
+function endHold(auto) {
+  if (!Cook.hold) return;
+  Cook.hold = false;
+  const btn = $('btn-hold'); if (btn) btn.classList.remove('holding');
+  const pot = $('pot'); if (pot) pot.classList.remove('draining');
+  const ph = Cook.phase;
+  const held = Math.max(0, (performance.now() - Cook.holdT0) / 1000);
+  if (ph === 'water') { Cook.water = clamp(Cook.holdBase + held * HOLD_RATE.water, 0, 100); resolveWater(); }
+  else if (ph === 'drain') { Cook.water = clamp(Cook.holdBase - held * HOLD_RATE.drain, 0, 100); resolveDrain(); }
+  else if (ph === 'pour') { Cook.cup = clamp(Cook.holdBase + held * HOLD_RATE.pour, 0, 100); if (auto) Cook.cup = Math.min(Cook.cup, POUR_BAND.hi); resolvePour(); }
+  else if (ph === 'sauce') { Cook.water = clamp(Cook.holdBase + held * HOLD_RATE.sauce, 0, 100); resolveSauce(); }
+  updatePotVisual();
+}
+function resolveWater() {
+  const band = getWaterBand();
+  if (Cook.water >= band.over) {
+    Cook.waterOver = true; Cook.water = 100;
+    try { Sound.buzz(); flash('red', 0.5); } catch (e) {}
+    nudgeCook('물이 넘쳤어! (다음엔 살짝 적게!)');
+    updatePotVisual();
+    Cook.wait = { at: performance.now() + 650, phase: 'water', fn: function () { setCookPhase(Cook.cat === 'stir' ? 'noodle' : 'ingredients'); } };
+    return;
+  }
+  if (Cook.water >= band.lo) {
+    Cook.waterGood = true;
+    try { Sound.ding(); } catch (e) {}
+    setCookPhase(Cook.cat === 'stir' ? 'noodle' : 'ingredients');
+    return;
+  }
+  try { Sound.buzz(); } catch (e) {}
+  nudgeCook('물이 아직 부족해! 수위선까지 더 부어!');
+  updatePotVisual();
+}
+function resolveDrain() {
+  if (Cook.water > 25) { nudgeCook('물이 아직 많아! 조금 더 쪼르르~ (남은 ' + Math.round(Cook.water) + '%)'); updatePotVisual(); return; }
+  if (Cook.water >= 10) {
+    Cook.drainOver = false;
+    try { Sound.ding(); } catch (e) {}
+    nudgeCook('딱 좋아! ' + Math.round(Cook.water) + '% 남김 ✨');
+    setCookPhase('sauce');
+    return;
+  }
+  Cook.drainOver = true;
+  try { Sound.buzz(); } catch (e) {}
+  nudgeCook('너무 말랐어... (10~25%가 베스트!)');
+  updatePotVisual();
+  Cook.wait = { at: performance.now() + 600, phase: 'drain', fn: function () { setCookPhase('sauce'); } };
+}
+function resolvePour() {
+  if (Cook.cup > POUR_BAND.hi) { overflowCup(); return; }
+  if (Cook.cup < POUR_BAND.lo) { nudgeCook('아직 적정선 아래야! (' + Math.round(Cook.cup) + '%) 더 부어!'); updatePotVisual(); return; }
+  const perfect = Cook.cup >= POUR_BAND.perfectLo && Cook.cup <= POUR_BAND.perfectHi;
+  try { Sound.ding(); } catch (e) {}
+  const grade = perfect
+    ? { key: 'gold', label: Cook.item.name + ' 퍼펙트!', sub: '적정선 퍼펙트! · +₩500 팁 보너스', bonus: 500, tipMul: 1, perfect: true }
+    : { key: 'ok', label: Cook.item.name + ' 완성!', sub: '적정선 ' + POUR_BAND.lo + '~' + POUR_BAND.hi + '% · 정상 서빙', bonus: 0, tipMul: 1, perfect: false };
+  showCookResult(grade);
+}
+function overflowCup() {
+  Cook.cupOver = true;
+  try { Sound.buzz(); flash('red', 0.5); } catch (e) {}
+  nudgeCook('콸콸! 거품이 넘쳤어... (적정선 ' + POUR_BAND.lo + '~' + POUR_BAND.hi + '%)');
+  updatePotVisual();
+  Cook.wait = { at: performance.now() + 750, phase: 'pour', fn: function () {
+    showCookResult({ key: 'mush', label: '거품 넘침...', sub: '넘쳐서 흘렸어요 · 팁 -25%', bonus: 0, tipMul: 0.75, perfect: false });
+  } };
+}
+function resolveSauce() {
+  if (Cook.water > 90) {
+    try { Sound.buzz(); flash('red', 0.5); } catch (e) {}
+    nudgeCook('소스가 넘쳤어!');
+    updatePotVisual();
+    Cook.wait = { at: performance.now() + 600, phase: 'sauce', fn: function () { finishSotteok(true); } };
+    return;
+  }
+  if (Cook.water < 65) { nudgeCook('소스가 아직 부족해! (' + Math.round(Cook.water) + '%) 더 발라!'); updatePotVisual(); return; }
+  try { Sound.ding(); } catch (e) {}
+  finishSotteok(false);
+}
+function finishSotteok(sauceOver) {
+  let g = Cook.boilGrade ? Object.assign({}, Cook.boilGrade) : { key: 'ok', label: '소떡소떡 완성!', sub: '정상 조리 완료', bonus: 0, tipMul: 1, perfect: false };
+  if (sauceOver) { if (g.perfect) { g.perfect = false; g.bonus = 0; } g.tipMul = Math.min(g.tipMul || 1, 0.85); g.sub = '소스가 넘쳤어요 · 팁 -15%'; }
+  if (g.perfect) g.label = '노릇노릇 소떡!';
+  else if (g.key === 'ok' && !sauceOver) g.label = '소떡소떡 완성!';
+  showCookResult(g);
+}
+function finishStir() {
+  let g = Cook.boilGrade ? Object.assign({}, Cook.boilGrade) : { key: 'ok', label: '짜파게티 완성!', sub: '정상 조리 완료', bonus: 0, tipMul: 1, perfect: false };
+  if (Cook.drainOver) { if (g.perfect) { g.perfect = false; g.bonus = 0; } g.tipMul = Math.min(g.tipMul || 1, 0.85); g.sub = '물을 너무 말려 짜짐... · 팁 -15%'; }
+  if (g.perfect) g.label = '꼬들 ' + Cook.item.name + '!';
+  else if (g.key === 'ok' && !Cook.drainOver) g.label = Cook.item.name + ' 완성!';
+  else if (Cook.drainOver) g.label = '바짝 ' + Cook.item.name + '...';
+  showCookResult(g);
+}
+function evalTiming(auto) {
+  const v = Cook.boil;
+  const cat = Cook.cat;
+  const inZone = !auto && v >= Cook.zoneLo && v <= Cook.zoneHi;
+  let grade;
+  if (cat === 'side') { // 소떡소떡 앞뒤 굽기
+    if (inZone) grade = { key: 'gold', label: '노릇노릇!', sub: '앞뒤 굽기 황금 타이밍 · +₩500 팁 보너스', bonus: 500, tipMul: 1, perfect: true };
+    else if (!auto && v >= 0.4 && v < Cook.zoneLo) grade = { key: 'ok', label: '노릇노릇!', sub: '정상 조리 완료', bonus: 0, tipMul: 1, perfect: false };
+    else if (v < 0.4) grade = { key: 'raw', label: '덜 구움...', sub: '겉이 안 노릇해요 · 팁 -25%', bonus: 0, tipMul: 0.75, perfect: false };
+    else grade = { key: 'mush', label: '탔어...', sub: '너무 오래 구웠어요 · 팁 -30%', bonus: 0, tipMul: 0.7, perfect: false };
+    try { Sound.fireOff(); } catch (e) {}
+    Cook.boilGrade = grade;
+    setCookPhase('sauce');
+    return;
+  }
+  if (inZone) grade = { key: 'gold', label: '꼬들면!', sub: '+₩800 서빙 팁 보너스', bonus: 800, tipMul: 1, perfect: true };
+  else if (!auto && v >= 0.48 && v < Cook.zoneLo) grade = { key: 'ok', label: '괜찮음!', sub: '정상 조리 완료', bonus: 0, tipMul: 1, perfect: false };
+  else if (v < 0.48) grade = { key: 'raw', label: '설익음...', sub: '면이 설었어요 · 팁 -40%', bonus: 0, tipMul: 0.6, perfect: false };
+  else grade = { key: 'mush', label: '면 퍼짐...', sub: '불을 늦게 껐어요 · 팁 -40%', bonus: 0, tipMul: 0.6, perfect: false };
+  try { Sound.fireOff(); } catch (e) {}
+  if (Cook.waterOver && grade.perfect) grade = { key: 'ok', label: '괜찮음!', sub: '물이 넘쳐 꼬들면은 아쉽게!', bonus: 0, tipMul: 1, perfect: false };
+  Cook.boilGrade = grade;
+  if (cat === 'stir') { setCookPhase('drain'); return; }
+  showCookResult(grade);
+}
+function showCookResult(grade) {
+  Cook.phase = 'result';
+  Cook.hold = false; Cook.wait = null;
+  Cook.result = grade;
+  Cook.resultT = 1.05;
+  Cook.resultT0 = performance.now();
+  Cook.resultDur = 1050;
+  Cook.closing = false;
+  const stamp = $('cr-stamp');
+  if (stamp) { stamp.textContent = grade.label; stamp.className = 'cr-stamp ' + (grade.key || 'ok'); }
+  const sub = $('cr-sub'); if (sub) sub.textContent = grade.sub || '';
+  $('cook-stars').textContent = grade.perfect ? '⭐ 황금 별!' : (grade.spicy ? '⭐ 뚝딱 완성!' : '');
+  $('cook-result').classList.remove('hidden');
+  $('cook-hint').textContent = '냠! 완성 — 잠시 후 접시에 올라가요';
+  $('cook-actions').innerHTML = '';
+  $('cook-timing').classList.add('hidden');
+  const pot = $('pot'); if (pot) pot.classList.remove('tilting', 'draining');
+  renderCookSteps();
+  try {
+    if (grade.perfect) {
+      Sound.perfect(); flash('gold', 0.7);
+      const pp = cookPotPos();
+      emitSparkBurst(pp[0], pp[1] + 0.18, pp[2], 22);
+    } else if (grade.key === 'ok' || grade.key === 'gold' || grade.spicy) Sound.ding();
+    else Sound.buzz();
+  } catch (e) {}
+  updatePotVisual();
+}
+function closeCookModal(completed) {
+  if (!Cook.active) return;
+  const order = Cook.order;
+  const grade = Cook.result || { key: 'ok', label: '괜찮음!', sub: '', bonus: 0, tipMul: 1, perfect: false };
+  Cook.active = false; Cook.closing = true; Cook.phase = 'idle'; Cook.result = null; Cook.hold = false; Cook.wait = null;
+  cookModalEl.classList.add('hidden');
+  S.modal = null;
+  Cook.order = null;
+  if (completed && order) {
+    let b = order.burner >= 0 ? W.burners[order.burner] : null;
+    if (!b || b.cooking !== order) b = null;
+    finishCook(b, order, grade);
+  }
+}
+function cookAct(act) {
+  if (!Cook.active) return;
+  try { Sound.unlock(); } catch (e) {}
+  const cat = Cook.cat, item = Cook.item, ph = Cook.phase;
+  if (cat === 'soup') {
+    if (ph === 'ingredients') {
+      const seq = ['noodle', 'soup', 'top'];
+      if (act === seq[Cook.stage]) {
+        Cook.stage++;
+        Cook.added[act] = true;
+        try { Sound.plop(); if (act === 'top') Sound.sizzle(); } catch (e) {}
+        popPot();
+        if (Cook.stage >= 3) setCookPhase('boil'); else renderCookPhase();
+      } else if (seq.indexOf(act) >= 0) { try { Sound.buzz(); } catch (e) {} nudgeCook('순서대로! 면 → 스프 → ' + item.topping + '!'); }
+    } else if (ph === 'boil') { if (act === 'fireoff') evalTiming(false); }
+  } else if (cat === 'stir') {
+    if (ph === 'noodle') {
+      if (act === 'noodle') { Cook.stage = 1; try { Sound.plop(); } catch (e) {} popPot(); setCookPhase('boil'); }
+    } else if (ph === 'boil') { if (act === 'fireoff') evalTiming(false); }
+    else if (ph === 'sauce') {
+      if (act === 'sauce') { Cook.stage = 2; try { Sound.pour(); Sound.plop(); } catch (e) {} popPot(); setCookPhase('stir'); }
+    } else if (ph === 'stir') {
+      if (act === 'stir') {
+        Cook.stirCount++;
+        try { Sound.stir(); Sound.sizzle(); } catch (e) {}
+        popPot();
+        if (Cook.stirCount >= 4) finishStir(); else renderCookPhase();
+      }
+    }
+  } else if (cat === 'drink') {
+    if (ph === 'prep') {
+      if (act === 'ice') {
+        if (Cook.iceCount < 2) {
+          Cook.iceCount++;
+          try { Sound.ice(); } catch (e) {}
+          updateCupIce();
+          if (Cook.iceCount >= 2) setCookPhase('pour'); else { nudgeCook('얼음 톡톡! 하나 더 넣거나 바로 따르자!'); renderCookPhase(); }
+        }
+      } else if (act === 'topour') { try { Sound.tap(); } catch (e) {} setCookPhase('pour'); }
+    } else if (ph === 'can') {
+      if (act === 'can') { Cook.canOpened = true; try { Sound.canCrack(); } catch (e) {} popPot(); setCookPhase('pour'); }
+    }
+  } else if (cat === 'side' && item.mini === 'chicken') {
+    if (ph === 'stack') {
+      const seq = ['rice', 'egg', 'chicken', 'sauce'];
+      if (act === seq[Cook.stage]) {
+        Cook.stage++;
+        try { if (act === 'sauce') { Sound.pour(); Sound.plop(); } else { Sound.plop(); Sound.sizzle(); } } catch (e) {}
+        popPot();
+        if (Cook.stage >= 4) showCookResult({ key: 'gold', label: '치킨마요 완성!', sub: '밥 → 지단 → 치킨 → 마요+데리야끼 황금 순서!', bonus: 0, tipMul: 1, perfect: false, spicy: true });
+        else renderCookPhase();
+      } else if (seq.indexOf(act) >= 0) { try { Sound.buzz(); } catch (e) {} nudgeCook('순서대로! 밥 → 지단 → 치킨 → 마요+데리야끼!'); }
+    }
+  } else if (cat === 'side' && item.mini === 'sotteok') {
+    if (ph === 'stack') {
+      const seq = ['tteok', 'sausage'];
+      if (act === seq[Cook.stage]) {
+        Cook.stage++;
+        try { Sound.plop(); } catch (e) {}
+        popPot();
+        if (Cook.stage >= 2) setCookPhase('grill'); else renderCookPhase();
+      } else if (seq.indexOf(act) >= 0) { try { Sound.buzz(); } catch (e) {} nudgeCook('순서대로! 떡 → 소시지!'); }
+    } else if (ph === 'grill') { if (act === 'fireoff') evalTiming(false); }
+  }
+  updatePotVisual();
+}
+function updateCook(dt) {
+  if (!Cook.active) return;
+  const nowMs = performance.now();
+  if (Cook.phase === 'result') {
+    Cook.resultT = Math.max(0, (Cook.resultDur - (nowMs - Cook.resultT0)) / 1000);
+    if (Cook.resultT <= 0 && !Cook.closing) closeCookModal(true);
+    return;
+  }
+  if (Cook.wait) {
+    if (nowMs >= Cook.wait.at) { const w = Cook.wait; Cook.wait = null; if (Cook.active && Cook.phase === w.phase) w.fn(); }
+    if (!Cook.active) return;
+  }
+  const ph = Cook.phase;
+  if (Cook.hold) {
+    const held = Math.max(0, (nowMs - Cook.holdT0) / 1000);
+    Cook.holdSndT -= dt;
+    if (ph === 'water') {
+      const band = getWaterBand();
+      Cook.water = clamp(Cook.holdBase + held * HOLD_RATE.water, 0, 100);
+      if (Cook.holdSndT <= 0) { Cook.holdSndT = 0.15; try { Sound.pour(); } catch (e) {} }
+      updatePotVisual();
+      if (Cook.water >= band.over) endHold(true);
+    } else if (ph === 'drain') {
+      Cook.water = clamp(Cook.holdBase - held * HOLD_RATE.drain, 0, 100);
+      if (Cook.holdSndT <= 0) { Cook.holdSndT = 0.18; try { Sound.drain(); } catch (e) {} }
+      updatePotVisual();
+      if (Cook.water <= 0) endHold(true);
+    } else if (ph === 'pour') {
+      Cook.cup = clamp(Cook.holdBase + held * HOLD_RATE.pour, 0, 100);
+      if (Cook.holdSndT <= 0) { Cook.holdSndT = 0.14; try { Sound.pour(); } catch (e) {} }
+      updatePotVisual();
+      if (Cook.cup >= POUR_BAND.hi) endHold(true);
+    } else if (ph === 'sauce') {
+      Cook.water = clamp(Cook.holdBase + held * HOLD_RATE.sauce, 0, 100);
+      if (Cook.holdSndT <= 0) { Cook.holdSndT = 0.18; try { Sound.pour(); } catch (e) {} }
+      updatePotVisual();
+      if (Cook.water >= 90) endHold(true);
+    }
+    return;
+  }
+  if (ph === 'boil' || ph === 'grill') {
+    Cook.boil = clamp((nowMs - Cook.boilT0) / 1000 / Cook.boilDur, 0, 1);
+    Cook.boilSndT -= dt;
+    if (Cook.boilSndT <= 0) {
+      Cook.boilSndT = rnd(0.1, 0.22);
+      try { Sound.bubble(); } catch (e) {}
+      const pp = cookPotPos();
+      emitBoilBubble(pp[0], pp[1] + 0.1, pp[2]);
+    }
+    Cook.puffT -= dt;
+    if (Cook.puffT <= 0) { Cook.puffT = rnd(0.12, 0.22); const pp2 = cookPotPos(); emitSteamPuff(pp2[0], pp2[1] + 0.12, pp2[2], true); }
+    updateTimingVisual();
+    if (Cook.boil >= 1) { Cook.boil = 1; evalTiming(true); }
+  } else if (ph === 'ingredients' || ph === 'stack' || ph === 'prep' || ph === 'can' || ph === 'noodle' || ph === 'sauce' || ph === 'stir') {
+    Cook.puffT -= dt;
+    if (Cook.puffT <= 0) {
+      Cook.puffT = rnd(0.24, 0.42);
+      const pp3 = cookPotPos();
+      emitSteamPuff(pp3[0], pp3[1] + 0.1, pp3[2], false);
+    }
+  }
+}
+/* 이전 버전 호환 별칭 (테스트/외부 참조) */
+function startPour() { beginHold(); }
+function stopPour(auto) { endHold(auto); }
+function tapPour() { beginHold(); endHold(false); }
+function evalBoilOff(auto) { evalTiming(auto); }
+// 조리 모달 액션 버튼 위임
+try {
+  const _cookActions = $('cook-actions');
+  if (_cookActions) {
+    _cookActions.addEventListener('click', function (e) {
+      try {
+        const t = e.target;
+        const btn = t && t.closest ? t.closest('[data-act]') : null;
+        if (!btn) return;
+        if (btn.id === 'btn-hold') return; // 홀드 버튼은 pointer 이벤트로 처리
+        cookAct(btn.getAttribute('data-act'));
+      } catch (err) {}
+    });
+  }
+} catch (e) {}
+
+/* =========================================================
+   신분증 검사 모달 — 전국 주소 + 좌: 증명사진 / 우: 실제 손님 얼굴 대조
+   ========================================================= */
+const idModalEl = $('id-modal');
+const CUT_LABEL_DOOR = '🚫 입장 컷!';
+const CUT_LABEL_SEAT = '🚪 퇴실 컷!';
+function openIDModal(subject, ctx) {
+  try { toastRoot.innerHTML = ''; } catch (e) {}
+  S.modal = 'id';
+  S.idContext = ctx === 'seat' ? 'seat' : 'door';
+  S.idGuest = subject;
+  S.idMax = S.cfg.idTime;
+  S.idTimer = S.idMax;
+  S.idTimedOut = false;
+  const d = subject.data;
+  if (S.idContext === 'seat') {
+    $('idm-title').textContent = '🪪 야간 신분증 검사 — ' + subject.seat.id + '번석';
+    $('btn-id-cut-lbl').textContent = CUT_LABEL_SEAT;
+    $('idm-rule').innerHTML = '22:00 지났어요! <b>안 나간 손님 전수 검사</b> · <b>2008.01.01 이전 출생</b> = 성인 · 미성년/위조면 <b>퇴실 컷!</b>';
+    $('id-claim-name').textContent = d.claimedName + ' (안 나갈래요)';
+  } else {
+    $('idm-title').textContent = '🪪 신분증 검사 — 22:00 야간 컷';
+    $('btn-id-cut-lbl').textContent = CUT_LABEL_DOOR;
+    $('idm-rule').innerHTML = '2027년 기준 <b>성인 = 2008.01.01 이전 출생</b> · <b>사진 ↔ 실제 얼굴</b>·이름 불일치면 <b>입장 컷!</b>';
+    $('id-claim-name').textContent = d.claimedName;
+  }
+  $('id-name').textContent = d.idName;
+  $('id-birth').textContent = birthStr(d.birth);
+  $('id-num').textContent = d.idNum;
+  $('id-addr').textContent = d.addr;
+  const sealEl = $('id-seal');
+  if (sealEl) sealEl.textContent = d.seal || '';
+  const cvP = $('id-photo');
+  const cvA = $('id-actual');
+  if (cvP) drawPortrait(cvP.getContext('2d'), cvP.width, cvP.height, d.photoLook, 'id');
+  if (cvA) drawPortrait(cvA.getContext('2d'), cvA.width, cvA.height, d.look, 'live');
+  $('id-timer-fill').style.width = '100%';
+  idModalEl.classList.remove('hidden');
+  try { Sound.stamp(); Sound.ui(); } catch (e) {}
+}
+function closeIDModal() {
+  S.modal = null;
+  S.idGuest = null;
+  idModalEl.classList.add('hidden');
+}
+function decideID(pass, timedOut) {
+  const subj = S.idGuest;
+  if (!subj) return;
+  const ctx = S.idContext;
+  const d = subj.data;
+  closeIDModal();
+  S.stats.idChecks++;
+  const correct = (pass === d.correctPass);
+  if (ctx === 'seat') { decideSeatID(subj, pass, correct, timedOut); return; }
+  const g = subj;
+  if (correct) {
+    S.stats.idCorrect++;
+    try { Sound.stamp(); } catch (e) {}
+    flash('green', 0.75);
+    spawnFloat(timedOut ? '⏰ 정답!' : '촥! 정확!', [g.x, 1.75, g.z], '#7dffc4', 1.0);
+    toast(timedOut ? '⏰ 시간 초과 — 운 좋게 정답!' : '🪪 촥! 정확한 신분증 검사!', 'good', 1100);
+  } else {
+    S.stats.idWrong++;
+    try { Sound.fail(); } catch (e) {}
+    if (pass) {
+      S.stats.wrongPass++;
+      toast(d.type === 'minor' ? '🚨 미성년자를 들여보냈다! 멘탈 -1' : '🚨 위조 신분증을 못 걸렀다! 멘탈 -1', 'bad', 1700);
+    } else {
+      toast('😤 성인 손님을 쫓아냈다! 멘탈 -1', 'bad', 1600);
+    }
+    loseMental(1);
+    if (S.mode !== 'playing') return;
+  }
+  if (pass) {
+    g.state = 'passed';
+    g.patience = Math.max(g.patience, 12);
+    trySeatPassedGuests();
+  } else {
+    try { Sound.doorBell(); } catch (e) {}
+    sendGuestAway(g);
+  }
+}
+function decideSeatID(c, pass, correct, timedOut) {
+  const seat = c.seat;
+  const d = c.data;
+  if (!seat || seat.customer !== c) return;
+  c.check = null;
+  if (correct && pass) {
+    // 성인 정상 → 자리 유지 + 통과 수당
+    S.stats.idCorrect++; S.stats.nightPass++;
+    const bonus = 600;
+    S.tips += bonus; S.stats.nightBonus += bonus;
+    try { Sound.stamp(); } catch (e) {}
+    flash('green', 0.75);
+    spawnFloat('🪪 통과! +₩600', [seat.x, 1.95, seat.z], '#7dffc4', 1.1);
+    toast('✅ ' + seat.id + '번 성인 확인! 자리 유지 +₩600 수당', 'good', 1300);
+    updateMoneyHud();
+  } else if (correct && !pass) {
+    // 미성년/위조 적발 → 즉시 퇴실 컷 + 적발 보너스
+    S.stats.idCorrect++; S.stats.nightCut++;
+    const bonus = 1500;
+    S.tips += bonus; S.stats.nightBonus += bonus;
+    try { Sound.fanfare(); } catch (e) {}
+    flash('gold', 0.8);
+    spawnFloat('🚪 퇴실 컷! +₩1,500', [seat.x, 1.95, seat.z], '#ffe14d', 1.2);
+    toast('🚨 ' + seat.id + '번 ' + (d.type === 'minor' ? '미성년' : '위조 신분증') + ' 적발! 퇴실 컷! +₩1,500', 'gold', 1700);
+    startLeaving(seat, 'curfew');
+    trySeatPassedGuests();
+    updateMoneyHud();
+  } else {
+    S.stats.idWrong++;
+    try { Sound.fail(); } catch (e) {}
+    if (pass) {
+      S.stats.wrongPass++;
+      S.combo = 0; updateComboHud();
+      c.stayT = Math.min(c.stayT, 16);
+      toast('🚨 미성년/위조를 통과시켰다! 멘탈 -1', 'bad', 1700);
+    } else {
+      toast('😤 성인 손님을 퇴실시켰다! 멘탈 -1', 'bad', 1600);
+      startLeaving(seat, 'curfew');
+      trySeatPassedGuests();
+    }
+    loseMental(1);
+  }
+}
+function updateIDTimer(dt) {
+  if (S.modal !== 'id' || !S.idGuest) return;
+  S.idTimer -= dt;
+  const ratio = clamp(S.idTimer / S.idMax, 0, 1);
+  $('id-timer-fill').style.width = (ratio * 100).toFixed(1) + '%';
+  if (S.idTimer <= 0) {
+    S.idTimedOut = true;
+    toast('⏰ 시간 초과! 그냥 들여보냈다...', 'bad', 1300);
+    decideID(true, true);
+  }
+}
+
+/* =========================================================
+   🚨 22:00 정각 이벤트 — 퇴실 안내 방송 + 안 나간 손님 전수 검사
+   ========================================================= */
+function showCurfewBanner() {
+  const el = $('curfew-banner');
+  if (!el) return;
+  el.innerHTML = '<div class="cb-main">📢 “10시가 되었습니다. 청소년 손님은 퇴실해 주세요.”</div><div class="cb-sub">🚨 22:00 야간 모드 — 안 나간 손님 전수 신분증 검사 · 신규 입장도 검사 필수!</div>';
+  el.classList.remove('hidden', 'out');
+  clearTimeout(showCurfewBanner._t);
+  showCurfewBanner._t = setTimeout(function () {
+    el.classList.add('out');
+    setTimeout(function () { el.classList.add('hidden'); el.classList.remove('out'); }, 420);
+  }, 4200);
+}
+function triggerTenPM() {
+  if (S.tenPMDone) return;
+  S.tenPMDone = true; S.night = true;
+  if (W.cutSign) W.cutSign.visible = true;
+  try { Sound.curfew(); } catch (e) {}
+  showCurfewBanner();
+  flash('red', 0.6);
+  // 22:00 전에 이미 앉아 있던 손님들: 착한 손님은 자진 퇴실, 나머지는 좌석 신분증 검사!
+  const seated = S.seats.filter((s) => s.customer && s.customer.preNight);
+  const list = seated.slice().sort(function () { return Math.random() - 0.5; });
+  let stayed = 0, left = 0;
+  list.forEach(function (seat) {
+    const c = seat.customer;
+    if (!c) return;
+    const minorish = c.data && c.data.correctPass === false;
+    const pLeave = minorish ? 0.55 : 0.1;
+    const mustStay = (stayed === 0 && left === list.length - 1);
+    if (!mustStay && Math.random() < pLeave) {
+      spawnFloat('넵~ 갑니다!', [seat.x, 1.78, seat.z + 0.2], '#9fe8ff', 1.5);
+      startLeaving(seat, 'curfew');
+      S.stats.leftEarly = (S.stats.leftEarly || 0) + 1;
+      left++;
+    } else {
+      stayed++;
+      if (seat.state !== 'entering') assignSeatCheck(seat);
+      // entering 중이면 다 앉는 순간 updateSeats가 assignSeatCheck 처리
+    }
+  });
+  trySeatPassedGuests();
+  if (stayed > 0) toast('🚨 22:00 야간 모드! 안 나간 ' + stayed + '명 전수 신분증 검사!', 'bad', 2200);
+  else toast('🚨 22:00 야간 모드! 이제부터 신규 입장 신분증 검사 필수!', 'bad', 2200);
+  updateHudFrame();
+}
+
+/* =========================================================
+   HUD · 버블 갱신
+   ========================================================= */
+const hudEl = $('hud');
+const controlsEl = $('controls');
+const sideBtnsEl = $('side-btns');
+let lastHeartsKey = '';
+let lastClock = '', lastTimeTxt = '', lastPhaseTxt = '', lastClockNight = null;
+
+function updateDayHud() { $('hud-day').textContent = S.day + '일차'; }
+function updateHeartsHud(pop) {
+  const key = S.mental + '/' + S.mentalMax;
+  if (key !== lastHeartsKey) {
+    lastHeartsKey = key;
+    const box = $('hud-hearts');
+    let html = '';
+    for (let i = 0; i < S.mentalMax; i++) html += '<span' + (i < S.mental ? '' : ' class="off"') + '>❤️</span>';
+    box.innerHTML = html;
+    if (pop) {
+      box.classList.remove('pop');
+      void box.offsetWidth;
+      box.classList.add('pop');
+    }
+  }
+}
+function updateMoneyHud() { $('hud-money').textContent = Math.round(S.tips).toLocaleString('en-US'); }
+function updateComboHud() {
+  const el = $('hud-combo');
+  el.textContent = '🔥 ' + S.combo + '콤보';
+  el.classList.toggle('on', S.combo >= 2);
+}
+function fmtTime(sec) {
+  sec = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + String(s).padStart(2, '0');
+}
+function updateHudFrame() {
+  const remain = Math.max(0, S.cfg.shiftLen - S.time);
+  const tt = fmtTime(remain);
+  if (tt !== lastTimeTxt) { lastTimeTxt = tt; $('hud-time').textContent = tt; }
+  $('shift-fill').style.width = (clamp(remain / S.cfg.shiftLen, 0, 1) * 100).toFixed(1) + '%';
+  // v4: 현실 2분 = 게임 1시간 · 21:30 출근 → 22:00 야간
+  const gmin = gameMinutesAt(S.time);
+  const ck = fmtClockMin(gmin);
+  if (ck !== lastClock) { lastClock = ck; const el = $('hud-clock'); if (el) el.textContent = ck; }
+  const night = gmin >= TIME_SCALE.nightMin;
+  if (night !== lastClockNight) {
+    lastClockNight = night;
+    const el = $('hud-clock'); if (el) el.classList.toggle('night', night);
+  }
+  const ptxt = night ? '신분증 필수' : '자유입장';
+  if (ptxt !== lastPhaseTxt) {
+    lastPhaseTxt = ptxt;
+    const el = $('hud-phase');
+    if (el) { el.textContent = ptxt; el.classList.toggle('night', night); el.classList.toggle('free', !night); }
+  }
+}
+function refreshMuteIcon() {
+  const m = Sound.isMuted();
+  $('btn-mute').textContent = m ? '🔇' : '🔊';
+  const hm = $('btn-home-mute'); if (hm) hm.textContent = m ? '🔇 소리 OFF' : '🔊 소리 ON';
+}
+function toggleMute() {
+  Sound.setMuted(!Sound.isMuted());
+  refreshMuteIcon();
+  Sound.unlock();
+  Sound.ui();
+}
+
+function seatRemainMin(c) { return Math.max(0, Math.ceil(c.stayT / TIME_SCALE.secPerGameMin)); }
+function ringHtml(core, cls) { return '<div class="b-ring' + (cls ? ' ' + cls : '') + '"><div class="b-core">' + core + '</div></div>'; }
+
+function updateBubbles() {
+  // 좌석 버블 (24석 손도면)
+  for (let si = 0; si < W.seats.length; si++) {
+    const seat = W.seats[si];
+    const c = seat.customer;
+    const id = 'seat_' + seat.id;
+    const num = seat.id;
+    if (c && c.angry) {
+      const engaged = alba.calmSeatId === seat.id && dist2(alba.x, alba.z, seat.sx, seat.sz) < 0.6;
+      setBubble(id, {
+        html: ringHtml('💢', 'urgent') + '<div class="b-dots"><i></i><i></i><i></i></div><div class="b-tag hot">' + num + '번 ' + (engaged ? '🥤 콕콕 진정!' : '탭해서 진정!') + '</div>',
+        pos: seatOrderPos(seat), ring: c.angry.t / c.angry.dur, ringColor: '#ff4d5e', dots: c.angry.gauge, p: 95,
+        onTap: function () { seatTap(seat); }
+      });
+      continue;
+    }
+    if (c && c.check && !c.check.done) {
+      const ratio = clamp(c.check.t / c.check.dur, 0, 1);
+      setBubble(id, {
+        html: ringHtml('🪪', 'urgent') + '<div class="b-tag night">' + num + '번 ' + (ratio < 0.34 ? '⏰ 빨리 검사!' : '신분증 검사!') + '</div><div class="b-tag dim">⏳ ' + Math.ceil(c.check.t) + '초</div>',
+        pos: seatOrderPos(seat), ring: ratio, ringColor: ratio < 0.34 ? '#ff4d5e' : '#ff3ea5', pulse: true, p: 100,
+        onTap: function () { seatTap(seat); }
+      });
+      continue;
+    }
+    // v5: 민원 접수된 좌석은 작은 민원 칩
+    if (seat.complaint && seat.complaint.status === 'queued') {
+      setBubble(id, {
+        html: '<div class="b-chip complaint">🚨 <span class="num">' + num + '번</span> 민원!</div>',
+        pos: seatOrderPos(seat), p: 82, onTap: function () { seatTap(seat); }
+      });
+      continue;
+    }
+    // v5: 좌석 위에는 작은 '주문 대기 / 조리 중 / 서빙!' 칩만 깔끔하게 (자세한 주문표는 카운터 POS로!)
+    if ((seat.state === 'ordering' || seat.state === 'waiting') && seat.order) {
+      const o = seat.order;
+      const ratio = o.patience / o.patienceMax;
+      let cls = 'order', txt = '주문 대기';
+      if (o.status === 'cooking') { cls = 'cook'; txt = '조리 중'; }
+      else if (o.status === 'ready') { cls = 'ready'; txt = '서빙!'; }
+      else if (o.status === 'carried') { cls = 'carried'; txt = '배달 중'; }
+      if (ratio < 0.34 && o.status !== 'ready') cls += ' hot';
+      setBubble(id, {
+        html: '<div class="b-chip small ' + cls + '">' + o.item.icon + ' <span class="num">' + num + '번</span> ' + txt + '</div>',
+        pos: seatOrderPos(seat), p: o.status === 'ready' ? 88 : (ratio < 0.34 ? 64 : 46),
+        onTap: function () { seatTap(seat); }
+      });
+    } else if (seat.state === 'waiting' && !seat.order) {
+      setBubble(id, null);
+    } else if (seat.state === 'eating') {
+      setBubble(id, { html: '<div class="b-float eat">😋</div><div class="b-tag dim">' + num + '번 ⏳' + seatRemainMin(c) + '분</div>', pos: seatOrderPos(seat), p: 38 });
+    } else if (seat.state === 'seated') {
+      setBubble(id, {
+        html: '<div class="b-chip time">🎮 <span class="num">' + num + '번</span> · <span class="num">' + seatRemainMin(c) + '분</span> 남음</div>',
+        pos: seatOrderPos(seat), p: 30, onTap: function () { seatTap(seat); }
+      });
+    } else if (seat.state === 'dirty') {
+      setBubble(id, {
+        html: '<div class="b-float dirty">🧹</div><div class="b-tag">' + num + '번 탭 청소!</div>',
+        pos: [seat.x, 1.74, seat.z + 0.16], p: 52,
+        onTap: function () { seatTap(seat); }
+      });
+    } else if (seat.state === 'entering' && c) {
+      setBubble(id, { html: '<div class="b-tag dim">🚶 ' + num + '번 입장</div>', pos: [c.x, 1.66, c.z], p: 18 });
+    } else {
+      setBubble(id, null);
+    }
+  }
+  // 문 앞 손님
+  for (let gi = 0; gi < S.guests.length; gi++) {
+    const g = S.guests[gi];
+    const id = 'guest_' + g.id;
+    if (g.state === 'waiting') {
+      const ratio = g.patience / g.maxPatience;
+      setBubble(id, {
+        html: ringHtml('🪪') + '<div class="b-tag ' + (ratio < 0.3 ? 'hot' : 'night') + '">신분증 검사</div>',
+        pos: [g.x, 1.82, g.z], ring: ratio, ringColor: ratio < 0.3 ? '#ff4d5e' : '#ff3ea5', pulse: ratio < 0.3, p: 82,
+        onTap: function () { guestTap(g); }
+      });
+    } else if (g.state === 'passed') {
+      setBubble(id, { html: '<div class="b-chip amber">' + (g.free ? '😊 자유입장' : '💳 통과') + ' <span class="txt">자리 대기</span></div>', pos: [g.x, 1.74, g.z], p: 24 });
+    } else {
+      setBubble(id, null);
+    }
+  }
+  // 화구
+  for (let bi = 0; bi < W.burners.length; bi++) {
+    const b = W.burners[bi];
+    const id = 'burner_' + b.idx;
+    if (b.cooking) {
+      const o = b.cooking;
+      setBubble(id, {
+        html: '<div class="b-bar"><i></i></div><div class="b-tag hot">' + o.item.icon + ' ' + o.seatId + '번 조리 ' + Math.round(clamp(o.progress, 0, 1) * 100) + '%</div>',
+        pos: [b.x, 1.52, b.z + 0.22], bar: o.progress, p: 40
+      });
+    } else setBubble(id, null);
+  }
+  // 접시 트레이
+  for (let i = 0; i < 3; i++) {
+    const o = S.orders.find((x) => x.status === 'ready' && x.traySlot === i);
+    if (o) {
+      const tp = L.traySlots[i];
+      setBubble('tray_' + i, {
+        html: '<div class="b-chip green">' + o.item.icon + ' <span class="num">' + o.seatId + '번</span></div>',
+        pos: [tp.x, 1.4, tp.z], p: 76, onTap: function () { trayTap(o.id); }
+      });
+    } else setBubble('tray_' + i, null);
+  }
+  // v5: 카운터 주문/민원 모니터(POS) 위 대기 칩 1개
+  const pq = posQueue();
+  if (pq.length) {
+    const on = pq.filter(function (x) { return x.kind === 'order'; }).length;
+    const cn = pq.length - on;
+    setBubble('pos_q', {
+      html: '<div class="b-chip pos">📋 <span class="num">' + pq.length + '</span>건' + (cn ? ' 🚨' + cn : '') + ' · 탭!</div>',
+      pos: [L.monX - 0.2, 2.0, L.monOrderZ + 0.2], p: 74,
+      onTap: function () { openPosDrawer(); }
+    });
+  } else setBubble('pos_q', null);
+  // 알바가 든 음식
+  if (alba.carry) {
+    const o = alba.carry;
+    setBubble('carry', {
+      html: '<div class="b-chip green">' + o.item.icon + ' → <span class="num">' + o.seatId + '번</span></div>',
+      pos: [alba.x, 1.68, alba.z], p: 70, onTap: function () { seatTap(S.seats[o.seatId - 1]); }
+    });
+  } else setBubble('carry', null);
+}
+
+/* =========================================================
+   하루 시작 · 정산 · 타이틀
+   ========================================================= */
+function refreshViewBtn() {
+  const btn = $('btn-view');
+  if (!btn) return;
+  const ico = btn.querySelector('.sb-ico'), tx = btn.querySelector('.sb-txt');
+  if (ico) ico.textContent = cam.mode === 'overview' ? '🎯' : '🗺️';
+  if (tx) tx.textContent = cam.mode === 'overview' ? '추적' : '전체';
+  btn.classList.toggle('on', cam.mode === 'overview');
+}
+function startRun(day) {
+  day = clamp(Math.round(day), 1, 999);
+  store.set(K.DAY, day);
+  S.day = day;
+  S.cfg = dayConfig(day);
+  // v5: 지갑(보유 자금) · 고용 직원 복원 (다음 날도 출근!)
+  S.hired = loadHired();
+  S.pcBoost = !!S.hired.banner;
+  if (S.pcBoost) S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 1.33);
+  S.wallet = Wallet.get(); _posWalletShown = -1;
+  S.time = 0;
+  S.mentalMax = S.cfg.mentalMax;
+  S.mental = S.mentalMax;
+  S.tips = 0; S.combo = 0; S.maxCombo = 0;
+  S.stats = freshStats();
+  S.orderSeq = 0; S.guestSeq = 0; S.custSeq = 0;
+  S.orders = []; S.guests = []; S.leavers = []; S.angries = 0;
+  S.endReason = ''; S.result = null;
+  S.night = false; S.tenPMDone = false; S.idContext = 'door';
+  S.complaints = []; S.complainSeq = 0; S.posNewT = 0;
+  S.mode = 'playing'; S.modal = null;
+  clearAllEntities();
+  spawnHiredStaff();
+  if (W.cutSign) W.cutSign.visible = false;
+  const bn = $('curfew-banner'); if (bn) { bn.classList.add('hidden'); bn.classList.remove('out'); }
+  cam.mode = 'follow'; cam.manual = false;
+  cam.dist = cam.followDist;
+  cam.tx = clamp(alba.x * 0.9, -5.2, 5.2);
+  cam.tz = clamp(alba.z - 1.6, -8.2, 8.6);
+  refreshViewBtn();
+  updateCamera();
+  S.guestTimer = 1.1;
+  S.angryTimer = S.cfg.angryFirst;
+  try { Cook.active = false; Cook.order = null; Cook.phase = 'idle'; Cook.hold = false; Cook.wait = null; if (cookModalEl) cookModalEl.classList.add('hidden'); } catch (e) {}
+  $('title-screen').classList.add('hidden');
+  $('settle-modal').classList.add('hidden');
+  $('id-modal').classList.add('hidden');
+  { const gm = $('guide-modal'); if (gm) gm.classList.add('hidden'); }
+  { const hc = $('home-confirm'); if (hc) hc.classList.add('hidden'); }
+  hudEl.classList.remove('hidden');
+  controlsEl.classList.remove('hidden');
+  if (sideBtnsEl) sideBtnsEl.classList.remove('hidden');
+  closePosDrawer();
+  if (shopModalEl) shopModalEl.classList.add('hidden');
+  { const pb = $('pos-bar'); if (pb) pb.classList.remove('hidden'); }
+  applyJoyUi();   // v5.1: 조이스틱 ON일 때만 #joy 표시 (OFF면 탭 전용)
+  updateShiftScaleLabel();
+  updatePosUi();
+  lastHeartsKey = ''; lastClock = ''; lastTimeTxt = ''; lastPhaseTxt = ''; lastClockNight = null;
+  updateHeartsHud(false);
+  updateMoneyHud();
+  updateComboHud();
+  updateHudFrame();
+  updateDayHud();
+  hideActionBtn();
+  Sound.unlock();
+  Sound.doorBell();
+  const gmin = gameMinutesAt(S.cfg.shiftLen);
+  toast(S.day + '일차 출근! ' + fmtClockMin(S.cfg.startMin) + ' 자유입장 → 22:00 신분증 컷 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2200);
+}
+
+function enterDemoScene() {
+  clearAllEntities();
+  const fill = [1, 4, 6, 9, 12, 15, 18, 21, 24];
+  for (let k = 0; k < fill.length; k++) {
+    const seat = W.seats[fill[k]];
+    if (!seat) continue;
+    const data = makeGuestData({ adultRate: 1, minorRate: 0 });
+    const group = buildChar(data.look, {});
+    scene.add(group);
+    const cust = {
+      seat, look: data.look, data, group, refs: group.userData.refs, state: 'demo',
+      x: seat.x, z: seat.z, yaw: Math.PI, phase: rnd(0, 6), bobT: rnd(0, 6), angry: null, angryT: null, path: [], stayT: 0, check: null
+    };
+    poseSeated(cust, seat);
+    seat.customer = cust;
+    seat.state = 'seated';
+  }
+  if (W.burners[0]) W.burners[0].demoSteam = true;
+  alba.x = -2.2; alba.z = 6.4; alba.yaw = 0.75;
+  alba.group.position.set(alba.x, 0, alba.z);
+  alba.group.rotation.y = alba.yaw;
+  alba.carry = null;
+}
+function updateDemo(dt) {
+  for (let i = 0; i < W.seats.length; i++) {
+    const seat = W.seats[i];
+    const c = seat.customer;
+    if (!c || c.state !== 'demo') continue;
+    c.bobT += dt;
+    const refs = c.refs;
+    refs.armL.rotation.x = -0.55 + Math.sin(c.bobT * 3.2 + i) * 0.1;
+    refs.armR.rotation.x = -0.55 + Math.sin(c.bobT * 4.1 + i * 2) * 0.14;
+    c.group.position.y = SEAT_Y + Math.sin(c.bobT * 2.1) * 0.014;
+    c.group.position.x = seat.x;
+  }
+  // 알바 대기 모션
+  const refs = alba.refs;
+  alba.walkT += dt * 1.5;
+  refs.armL.rotation.x = -0.05 + Math.sin(alba.walkT) * 0.05;
+  refs.armR.rotation.x = 0.05 + Math.sin(alba.walkT * 1.3) * 0.05;
+  alba.group.position.y = Math.sin(alba.walkT * 1.6) * 0.012;
+}
+
+function goTitle() {
+  clearAllEntities();
+  S.mode = 'title';
+  S.modal = null;
+  S.night = false;
+  S.orders = []; S.guests = []; S.leavers = []; S.angries = 0;
+  if (W.cutSign) W.cutSign.visible = false;
+  try { Cook.active = false; Cook.order = null; Cook.phase = 'idle'; Cook.hold = false; Cook.wait = null; if (cookModalEl) cookModalEl.classList.add('hidden'); } catch (e) {}
+  $('id-modal').classList.add('hidden');
+  $('settle-modal').classList.add('hidden');
+  { const gm = $('guide-modal'); if (gm) gm.classList.add('hidden'); }
+  { const hc = $('home-confirm'); if (hc) hc.classList.add('hidden'); }
+  $('title-screen').classList.remove('hidden');
+  hudEl.classList.add('hidden');
+  controlsEl.classList.add('hidden');
+  if (sideBtnsEl) sideBtnsEl.classList.add('hidden');
+  hideActionBtn();
+  closePosDrawer();
+  if (shopModalEl) { shopModalEl.classList.add('hidden'); }
+  { const pb = $('pos-bar'); if (pb) pb.classList.add('hidden'); }
+  applyJoyUi();
+  enterDemoScene();
+  cam.tx = 0; cam.tz = cam.ovTz; cam.dist = cam.ovDist;
+  updateCamera();
+  refreshTitleStats();
+}
+function refreshTitleStats() {
+  const bestPay = store.getNum(K.BEST_PAY, 0);  const bestDay = store.getNum(K.BEST_DAY, 0);
+  $('t-best-pay').textContent = fmtWon(bestPay);
+  $('t-best-day').textContent = bestDay + '일차';
+  $('t-total').textContent = fmtWon(Wallet.get());
+  // v5.3: 고용 직원 수 (업그레이드 제외)
+  const h = loadHired();
+  let hiredN = 0;
+  SHOP.forEach(function (d) { if (d.role !== 'upgrade' && h[d.id]) hiredN++; });
+  const th = $('t-hired'); if (th) th.textContent = hiredN + '명';
+  S.day = clamp(Math.round(store.getNum(K.DAY, 1)), 1, 999);
+  $('t-day').textContent = S.day + '일차';
+  $('btn-reset-day').classList.toggle('hidden', S.day <= 1);
+  refreshMuteIcon();
+  applyJoyUi();
+}
+/* ---- v5.3: 홈 메뉴 — 게임 방법 카드 · 홈 복귀 확인 ---- */
+function openGuide() {
+  const m = $('guide-modal'); if (!m) return;
+  S.modal = 'guide';
+  m.classList.remove('hidden');
+  try { Sound.ui(); } catch (e) {}
+}
+function closeGuide() {
+  const m = $('guide-modal'); if (m) m.classList.add('hidden');
+  if (S.modal === 'guide') S.modal = null;
+  try { Sound.ui(); } catch (e) {}
+}
+function openHomeConfirm() {
+  if (S.mode !== 'playing' || S.modal) return;
+  S.modal = 'home';
+  const m = $('home-confirm'); if (m) m.classList.remove('hidden');
+  joyReset();
+  try { Sound.ui(); } catch (e) {}
+}
+function closeHomeConfirm() {
+  const m = $('home-confirm'); if (m) m.classList.add('hidden');
+  if (S.modal === 'home') S.modal = null;
+  try { Sound.ui(); } catch (e) {}
+}
+
+function endShift(reason) {
+  if (S.mode !== 'playing') return;
+  toastRoot.innerHTML = '';
+  S.endReason = reason;
+  S.mode = 'settle';
+  S.modal = 'settle';
+  albaCancel();
+  alba.calmSeatId = null;
+  hideActionBtn();
+  closePosDrawer();
+  { const pb = $('pos-bar'); if (pb) pb.classList.add('hidden'); }
+  applyJoyUi();
+  if (reason === 'fired') Sound.horn(); else Sound.fanfare();
+  const cfg = S.cfg;
+  const worked = Math.min(S.time, cfg.shiftLen);
+  // v4: 현실 120초 = 게임 1시간 → 게임 근무시간(시간 단위)
+  const gameHours = worked / TIME_SCALE.secPerGameHour;
+  const base = Math.round(10320 * gameHours);
+  const nightBonusVal = S.stats.nightBonus || 0;
+  const tipsTotal = S.stats.tips + S.stats.comboBonus;
+  const pcRev = Math.round(S.stats.pcRev);
+  const checks = S.stats.idChecks, correct = S.stats.idCorrect;
+  const acc = checks ? correct / checks : null;
+  const idBonus = acc === null ? 0 : Math.round(acc * 2000 / 10) * 10;
+  const calmBonus = S.stats.calmed * 2000;
+  const cleanBonus = S.stats.cleaned * 200;
+  const nightPenalty = S.stats.checkMissed * 300;
+  const total = base + tipsTotal + pcRev + nightBonusVal + idBonus + calmBonus + cleanBonus;
+  // v5: 오늘 수령액을 누적 지갑에 적립 (상점에서 직원 고용!)
+  const prevWallet = Wallet.get();
+  const walletNow = Wallet.add(total);
+  S.wallet = walletNow;
+  const hourly = gameHours > 0.001 ? Math.round(total / gameHours / 100) * 100 : 0;
+  const perf = S.stats.served * 12 + correct * 8 - S.stats.idWrong * 9 + S.stats.calmed * 12 + S.stats.cleaned * 3 + (reason === 'done' ? 15 : 0) + S.mental * 6 - S.stats.orderLost * 4 + S.stats.nightCut * 10 + S.stats.nightPass * 3 - S.stats.checkMissed * 6;
+  let stars = perf >= 130 ? 5 : perf >= 95 ? 4 : perf >= 65 ? 3 : perf >= 35 ? 2 : 1;
+  if (reason === 'fired') stars = Math.min(stars, 2);
+  if (reason === 'early') stars = Math.min(stars, 4);
+
+  const prevBestPay = store.getNum(K.BEST_PAY, 0);
+  const prevBestDay = store.getNum(K.BEST_DAY, 0);
+  const prevTotal = store.getNum(K.TOTAL_PAY, 0);
+  const isNew = total > prevBestPay && total > 0;
+  store.set(K.BEST_PAY, Math.max(prevBestPay, total));
+  if (reason === 'done') store.set(K.BEST_DAY, Math.max(prevBestDay, S.day));
+  store.set(K.TOTAL_PAY, prevTotal + total);
+
+  S.result = { base, tipsTotal, pcRev, idBonus, calmBonus, cleanBonus, nightBonus: nightBonusVal, nightPenalty, total, hourly, stars, perf, isNew, worked, acc, wallet: walletNow, prevWallet: prevWallet };
+
+  function row(label, sub, val) {
+    return '<div class="receipt-line"><span class="lbl">' + label + '<small>' + sub + '</small></span><span class="val">' + val + '</span></div>';
+  }
+  const gEnd = fmtClockMin(gameMinutesAt(worked));
+  let lines = '';
+  lines += row('기본 시급', Math.round(worked) + '초 근무 = 게임 ' + gameHours.toFixed(2) + '시간 (' + fmtClockMin(cfg.startMin) + '~' + gEnd + ') · 시급 10,320원', fmtWon(base));
+  lines += row('좌석 이용 수익', 'PC 이용료 ₩1,500/h · 손님 이용 ' + Math.round(S.stats.seatSec / 2) + '분(게임) · 이용시간 스케일 2분=1시간', '+' + fmtWon(pcRev));
+  lines += row('서빙 팁', S.stats.served + '건 · 콤보 ' + fmtWon(S.stats.comboBonus) + (S.stats.cookBonus ? ' · 조리보너스 ' + fmtWon(S.stats.cookBonus) : '') + (S.stats.extraOrders ? ' · 추가주문 ' + S.stats.extraOrders : ''), '+' + fmtWon(tipsTotal));
+  lines += row('야간 신분증 보너스', '22:00 방송 후 통과 ' + S.stats.nightPass + ' · 퇴실컷 ' + S.stats.nightCut + ' · 자진퇴실 ' + (S.stats.leftEarly || 0) + (S.stats.checkMissed ? ' · 방치 ' + S.stats.checkMissed + ' (-' + fmtWon(nightPenalty) + ')' : ''), '+' + fmtWon(nightBonusVal));
+  lines += row('신분증 정확도', checks ? '정확 ' + correct + '/' + checks + ' · ' + Math.round(acc * 100) + '%' + (S.stats.idWrong ? ' (오답 ' + S.stats.idWrong + ')' : '') : '검사 없음', '+' + fmtWon(idBonus));
+  lines += row('진상 진정 보너스', S.stats.calmed + '건' + (S.stats.calmMissed ? ' · 놓침 ' + S.stats.calmMissed + '건' : ''), '+' + fmtWon(calmBonus));
+  lines += row('청소 수당', S.stats.cleaned + '건', '+' + fmtWon(cleanBonus));
+  if (S.stats.complaints || S.stats.complaintTip || S.stats.complaintMissed) {
+    lines += row('민원 해결 수당', '해결 ' + (S.stats.complaints || 0) + '건' + ((S.stats.complaintMissed || 0) ? ' · 방치 ' + S.stats.complaintMissed + '건(멘탈 -)' : '') + ' · 민원 3건마다 멘탈 +1', '+' + fmtWon(S.stats.complaintTip || 0));
+  }
+  if (S.stats.staffCooks || S.stats.staffServed || S.stats.staffCleaned || S.stats.mgrChecks) {
+    lines += row('직원 근무 실적', '조리알바 ' + (S.stats.staffCooks || 0) + '건 · 청소알바 청소 ' + (S.stats.staffCleaned || 0) + '·서빙 ' + (S.stats.staffServed || 0) + '건 · 매니저 검사 ' + (S.stats.mgrChecks || 0) + '건', '고용 완료');
+  }
+  lines += row('보유 자금(지갑)', '지난 지갑 ' + fmtWon(prevWallet) + ' + 오늘 수령액 → 상점에서 직원 고용!', '💰 ' + fmtWon(walletNow));
+  $('receipt-lines').innerHTML = lines;
+  $('receipt-day').textContent = 'DAY ' + S.day + ' · 교대 ' + cfg.shiftLen + '초 = 게임 ' + fmtClockMin(cfg.startMin) + '~' + fmtClockMin(gameMinutesAt(cfg.shiftLen)) + ' (2분=1시간) · 최고 콤보 ' + S.maxCombo;
+  $('receipt-total').textContent = fmtWon(total);
+  $('receipt-hourly').textContent = '환산 시급 ' + fmtWon(hourly) + ' / 게임 1시간 기준';
+  let starsHtml = '';
+  for (let i = 0; i < 5; i++) starsHtml += '<span' + (i < stars ? '' : ' class="off"') + '>★</span>';
+  $('receipt-stars').innerHTML = starsHtml;
+  const comments = {
+    5: '사장님: “오늘 바로 정규직 각!”',
+    4: '사장님: “완벽에 가까운 알바였어!”',
+    3: '사장님: “쓸만한 알바다. 내일도 나와.”',
+    2: '사장님: “...내일도 나오겠지?”',
+    1: '사장님: “너 내일 안 나오지?”'
+  };
+  $('receipt-comment').textContent = reason === 'fired' ? '사장님: “오늘은 여기까지! 멘탈 관리도 알바 실력이야.”' : (reason === 'early' ? '사장님: “조기 정산 완료! 오늘은 여기까지.”' : comments[stars]);
+
+  // 신기록 배지 / 쫓겨남 도장
+  const receipt = $('receipt');
+  const oldNew = receipt.querySelector('.receipt-new');
+  if (oldNew) oldNew.remove();
+  const oldFired = receipt.querySelector('.receipt-fired');
+  if (oldFired) oldFired.remove();
+  if (isNew) {
+    const b = document.createElement('div'); b.className = 'receipt-new'; b.textContent = '신기록!'; receipt.appendChild(b);
+  }
+  if (reason === 'fired') {
+    const f = document.createElement('div'); f.className = 'receipt-fired'; f.textContent = '오늘은 여기까지'; receipt.appendChild(f);
+  }
+  $('settle-modal').classList.remove('hidden');
+}
+
+/* =========================================================
+   v5.2: 🛠️ 직접 수리 미니게임 (민원 5종 — 모달 동안 월드 시간·인내심 정지)
+   - lag   : 전원 버튼 꾹 눌러 끄기 → 다시 켜기 → 부팅 진행 바 완료
+   - gear  : 불량 마우스·키보드 탭해서 분리 → 새 부품 꽂기 → 딸깍! 테스트
+   - air   : −/+ 로 적정 온도 구간(22~24°C)에 맞추기 → 바람 켜기
+   - noise : 움직이는 바늘이 초록 존에 들어오면 '주의 주기!' 2번
+   - etc   : 영수증 3연타로 빼기 / 휴지 리필 3번 / 카드 단말기 꾹 재인식
+   ========================================================= */
+const repModalEl = $('repair-modal');
+const Rep = {
+  active: false, done: false, seat: null, comp: null, type: null, sub: null, mistakes: 0,
+  phase: '', p: 0, hold: false, bootP: 0, temp: 20, tgtLo: 22, tgtHi: 24, lo: 16, hi: 30,
+  needle: 0, ndir: 1, zc: 0.5, zhw: 0.15, need: 2, hits: 0, pull: 0, det: {}, plug: {},
+  steps: [], stepIdx: 0, tapAt: 0, timer: null, _bootSnd: -1
+};
+function repTitle(comp) {
+  if (!comp) return '직접 수리';
+  if (comp.type === 'lag') return '컴퓨터 렉 · 재부팅';
+  if (comp.type === 'gear') return '마우스·키보드 교체';
+  if (comp.type === 'air') return '에어컨 온도 조절';
+  if (comp.type === 'noise') return '옆자리 소음 주의';
+  return comp.label || '비품·충전 조치';
+}
+function repSetSteps(steps) { Rep.steps = steps || []; Rep.stepIdx = 0; repRenderSteps(); }
+function repRenderSteps() {
+  const el = $('rep-steps'); if (!el) return;
+  let h = '';
+  for (let i = 0; i < Rep.steps.length; i++) {
+    const cls = i < Rep.stepIdx ? 'done' : (i === Rep.stepIdx ? 'on' : '');
+    h += '<span class="rep-step ' + cls + '">' + (i < Rep.stepIdx ? '✔ ' : (i + 1) + '. ') + Rep.steps[i] + '</span>';
+  }
+  el.innerHTML = h;
+}
+function repStep(n) { if (n > Rep.stepIdx) { Rep.stepIdx = Math.min(n, Rep.steps.length); repRenderSteps(); } }
+function repHint(txt) { const el = $('rep-hint'); if (el) el.textContent = txt; }
+function repStage(html) { const el = $('rep-stage'); if (el) el.innerHTML = html; }
+function repGauge(pct) { const f = $('rp-gauge-fill'); if (f) f.style.width = clamp(pct, 0, 100).toFixed(1) + '%'; }
+
+function openRepairModal(seat, comp) {
+  if (S.mode !== 'playing' || S.modal) return;
+  if (!comp || comp.status !== 'queued') { toast('✅ 이미 해결된 민원이에요!', '', 900); return; }
+  if (seat && seat.customer && seat.customer.angry) { toast('💢 먼저 손님을 진정시켜야 해요!', 'bad', 1100); return; }
+  try { closePosDrawer(); } catch (e) {}
+  try { toastRoot.innerHTML = ''; } catch (e) {}
+  try { Sound.unlock(); Sound.ui(); } catch (e) {}
+  if (Rep.timer) { clearTimeout(Rep.timer); Rep.timer = null; }
+  Rep.active = true; Rep.done = false; Rep.seat = seat; Rep.comp = comp; Rep.type = comp.type; Rep.sub = null;
+  Rep.mistakes = 0; Rep.hold = false; Rep.pull = 0; Rep.tapAt = 0; Rep._bootSnd = -1;
+  S.modal = 'repair';
+  S.repairPick = 0;
+  if (Rep.type === 'lag') repSetupLag();
+  else if (Rep.type === 'gear') repSetupGear();
+  else if (Rep.type === 'air') repSetupAir();
+  else if (Rep.type === 'noise') repSetupNoise();
+  else repSetupEtc();
+  const res = $('rep-result'); if (res) res.classList.add('hidden');
+  const ic = $('rep-icon'); if (ic) ic.textContent = comp.icon || '🛠️';
+  const nm = $('rep-name'); if (nm) nm.textContent = repTitle(comp);
+  const st = $('rep-seat'); if (st) st.textContent = seat.id + '번석';
+  if (repModalEl) repModalEl.classList.remove('hidden');
+}
+function repClose(abort) {
+  if (Rep.timer) { clearTimeout(Rep.timer); Rep.timer = null; }
+  try { if (repModalEl) repModalEl.classList.add('hidden'); } catch (e) {}
+  const was = Rep.active, wasDone = Rep.done;
+  Rep.active = false; Rep.done = false; Rep.hold = false;
+  if (S.modal === 'repair') S.modal = null;
+  if (abort && was && !wasDone) { try { toast('🛠️ 수리 중단 — 민원은 그대로 남아 있어요!', '', 1200); } catch (e) {} }
+  Rep.seat = null; Rep.comp = null; Rep.type = null; Rep.sub = null;
+}
+function repSuccess() {
+  if (!Rep.active || Rep.done) return;
+  Rep.done = true; Rep.hold = false;
+  const clean = Rep.mistakes === 0;
+  const comp = Rep.comp;
+  try { Sound.fanfare(); } catch (e) {}
+  const res = $('rep-result');
+  const st = $('rep-stamp'), sb = $('rep-rsub');
+  if (st) st.textContent = clean ? '완벽 수리!' : '수리 완료!';
+  if (sb) sb.textContent = (clean ? '⭐ 무실수 보너스 +₩300 · ' : '') + '🔥 콤보 +1 · 보너스 팁!';
+  if (res) res.classList.remove('hidden');
+  Rep.timer = setTimeout(function () {
+    Rep.timer = null;
+    if (!Rep.active || !comp) return;
+    const cid = comp.id, seatId = comp.seatId;
+    const ok = resolveComplaint(cid, null, { player: true, clean: clean });
+    repClose(false);
+    if (ok) { try { Sound.coin(); } catch (e) {} }
+    void seatId;
+  }, 820);
+}
+
+/* ---- ① 컴퓨터 렉 / 재부팅: 전원 꾹 끄기 → 다시 켜기 → 부팅 완료 ---- */
+function repSetupLag() {
+  Rep.phase = 'hold'; Rep.p = 0; Rep.bootP = 0; Rep.hold = false; Rep.holdStart = 0; Rep.bootStart = 0;
+  repSetSteps(['전원 꾹 눌러 끄기', '다시 전원 켜기', '부팅 완료']);
+  repStage(
+    '<div class="rp-pc">' +
+      '<div class="rp-pc-case">' +
+        '<div class="rp-pc-screen" id="rp-screen">🌀 렉 걸림...</div>' +
+        '<div class="rp-pc-tower">' +
+          '<button class="rp-power" id="rp-power" type="button" aria-label="전원 버튼"><span>⏻</span></button>' +
+          '<div class="rp-power-lab">전원</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="rp-gauge"><i id="rp-gauge-fill"></i></div>' +
+      '<div class="rp-pct" id="rp-pct">⏻ 전원 버튼을 1.2초 꾹!</div>' +
+    '</div>'
+  );
+  repGauge(0);
+  repHint('컴퓨터가 렉에 걸렸다! 전원 버튼을 1.2초 꾹 눌러서 끄자!');
+  const btn = $('rp-power');
+  if (btn) btn.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Rep.active || Rep.done) return;
+    try { Sound.unlock(); } catch (er) {}
+    if (Rep.phase === 'hold') { Rep.hold = true; Rep.holdStart = performance.now(); btn.classList.add('on'); try { Sound.ui(); } catch (er) {} }
+    else if (Rep.phase === 'off') {
+      Rep.phase = 'boot'; Rep.bootP = 0; Rep.p = 0; Rep.bootStart = performance.now();
+      try { Sound.ui(); } catch (er) {}
+      const sc = $('rp-screen'); if (sc) { sc.classList.remove('off'); sc.textContent = '💻 부팅 중...'; }
+      repHint('부팅 중... 조금만 기다려!'); repStep(2);
+    }
+  }, { passive: false });
+}
+
+/* ---- ② 마우스·키보드 교체: 뽑기 → 꽂기 → 딸깍! 테스트 ---- */
+function repSetupGear() {
+  Rep.phase = 'gear'; Rep.det = {}; Rep.plug = {};
+  repSetSteps(['불량 부품 탭해서 뽑기', '새 부품 꽂기', '딸깍! 테스트']);
+  repStage(
+    '<div class="rp-gear">' +
+      '<div class="rp-slots">' +
+        '<button class="rp-slot" type="button" data-slot="mouse"><span class="rp-slot-ico" id="rp-slot-mouse">🖱️</span><span class="rp-slot-lab" id="rp-lab-mouse">불량 마우스 (탭!)</span></button>' +
+        '<button class="rp-slot" type="button" data-slot="kb"><span class="rp-slot-ico" id="rp-slot-kb">⌨️</span><span class="rp-slot-lab" id="rp-lab-kb">불량 키보드 (탭!)</span></button>' +
+      '</div>' +
+      '<div class="rp-parts">' +
+        '<button class="rp-part" type="button" id="rp-part-mouse" data-part="mouse"><span style="font-size:26px">🖱️</span><span>새 마우스 꽂기</span></button>' +
+        '<button class="rp-part" type="button" id="rp-part-kb" data-part="kb"><span style="font-size:26px">⌨️</span><span>새 키보드 꽂기</span></button>' +
+      '</div>' +
+      '<button class="rp-btn rp-test disabled" type="button" id="rp-test">🖱️ 딸깍! 테스트</button>' +
+    '</div>'
+  );
+  repHint('불량 마우스·키보드를 하나씩 탭해서 뽑아내자!');
+  const slots = document.querySelectorAll('#rep-stage .rp-slot');
+  for (let i = 0; i < slots.length; i++) {
+    slots[i].addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Rep.active || Rep.done || Rep.phase !== 'gear') return;
+      const s = this.getAttribute('data-slot');
+      if (Rep.det[s]) return;
+      Rep.det[s] = true; this.classList.add('empty');
+      const ico = $('rp-slot-' + s), lab = $('rp-lab-' + s);
+      if (ico) ico.textContent = '⬜';
+      if (lab) lab.textContent = '빈 포트';
+      try { Sound.plop(); } catch (er) {}
+      repHint('뽑았다! 이제 새 ' + (s === 'mouse' ? '마우스' : '키보드') + '를 꽂자!');
+      if (Rep.det.mouse && Rep.det.kb) repStep(1);
+    }, { passive: false });
+  }
+  ['mouse', 'kb'].forEach(function (part) {
+    const b = $('rp-part-' + part);
+    if (!b) return;
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Rep.active || Rep.done || Rep.phase !== 'gear' || Rep.plug[part]) return;
+      if (!Rep.det[part]) {
+        Rep.mistakes++; try { Sound.buzz(); } catch (er) {}
+        repHint('먼저 불량 ' + (part === 'mouse' ? '마우스' : '키보드') + '를 탭해서 뽑아야 해!');
+        return;
+      }
+      Rep.plug[part] = true; b.classList.add('used');
+      const slot = document.querySelector('#rep-stage .rp-slot[data-slot="' + part + '"]');
+      if (slot) { slot.classList.remove('empty'); slot.classList.add('ok'); }
+      const ico = $('rp-slot-' + part), lab = $('rp-lab-' + part);
+      if (ico) ico.textContent = part === 'mouse' ? '🖱️' : '⌨️';
+      if (lab) lab.textContent = '새 부품 장착!';
+      try { Sound.canCrack(); } catch (er) {}
+      repHint((part === 'mouse' ? '마우스' : '키보드') + ' 딸깍! 꽂았다!');
+      if (Rep.plug.mouse && Rep.plug.kb) {
+        const t = $('rp-test'); if (t) t.classList.remove('disabled');
+        repStep(2); repHint('이제 [딸깍! 테스트]를 눌러 확인하자!');
+      }
+    }, { passive: false });
+  });
+  const test = $('rp-test');
+  if (test) test.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Rep.active || Rep.done) return;
+    if (!(Rep.plug.mouse && Rep.plug.kb)) {
+      Rep.mistakes++; try { Sound.buzz(); } catch (er) {}
+      repHint('새 마우스·키보드를 둘 다 꽂아야 테스트할 수 있어!'); return;
+    }
+    try { Sound.canCrack(); Sound.ding(); } catch (er) {}
+    repStep(3); repSuccess();
+  }, { passive: false });
+}
+
+/* ---- ③ 에어컨 온도 조절: −/+ 로 적정 구간(22~24°C) 맞추기 → 바람 켜기 ---- */
+function repSetupAir() {
+  Rep.phase = 'air'; Rep.tgtLo = 22; Rep.tgtHi = 24; Rep.lo = 16; Rep.hi = 30;
+  Rep.temp = Math.random() < 0.5 ? 28 : 17;
+  repSetSteps(['−/+로 적정 온도 맞추기', '바람 켜기']);
+  repStage(
+    '<div class="rp-air">' +
+      '<div class="rp-temp" id="rp-tempbox"><b id="rp-temp">' + Rep.temp + '</b><span>°C</span></div>' +
+      '<div class="rp-thermo">' +
+        '<div class="rp-zone" id="rp-zone"></div>' +
+        '<div class="rp-tempbar" id="rp-tempbar"></div>' +
+      '</div>' +
+      '<div class="rp-air-row">' +
+        '<button class="rp-step" type="button" id="rp-minus" aria-label="온도 내리기">−</button>' +
+        '<div class="rp-air-info">손님이 원하는 적정 온도<b id="rp-goal">' + Rep.tgtLo + '~' + Rep.tgtHi + '°C</b></div>' +
+        '<button class="rp-step" type="button" id="rp-plus" aria-label="온도 올리기">＋</button>' +
+      '</div>' +
+      '<button class="rp-btn blue disabled" type="button" id="rp-ok">❄️ 적정 온도! 바람 켜기</button>' +
+    '</div>'
+  );
+  const zoneEl = $('rp-zone');
+  if (zoneEl) {
+    const span = Rep.hi - Rep.lo;
+    zoneEl.style.left = ((Rep.tgtLo - Rep.lo) / span * 100).toFixed(1) + '%';
+    zoneEl.style.width = ((Rep.tgtHi - Rep.tgtLo + 1) / span * 100).toFixed(1) + '%';
+  }
+  const step = function (d) {
+    Rep.temp = clamp(Rep.temp + d, Rep.lo, Rep.hi);
+    try { Sound.tap(); } catch (er) {}
+    repAirRender();
+  };
+  const mn = $('rp-minus'), pl = $('rp-plus'), ok = $('rp-ok');
+  if (mn) mn.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); if (Rep.active && !Rep.done) step(-1); }, { passive: false });
+  if (pl) pl.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); if (Rep.active && !Rep.done) step(1); }, { passive: false });
+  if (ok) ok.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Rep.active || Rep.done) return;
+    if (Rep.temp < Rep.tgtLo || Rep.temp > Rep.tgtHi) { Rep.mistakes++; try { Sound.buzz(); } catch (er) {} repHint('아직 적정 구간이 아니야! 초록 구간(' + Rep.tgtLo + '~' + Rep.tgtHi + '°C)에 맞춰!'); return; }
+    try { Sound.ding(); } catch (er) {}
+    repStep(2); repSuccess();
+  }, { passive: false });
+  repAirRender();
+  repHint('−/+ 로 온도를 초록 적정 구간(' + Rep.tgtLo + '~' + Rep.tgtHi + '°C)에 맞추자!');
+}
+function repAirRender() {
+  const tEl = $('rp-temp'); if (tEl) tEl.textContent = Rep.temp;
+  const box = $('rp-tempbox'); if (box) box.classList.toggle('in', Rep.temp >= Rep.tgtLo && Rep.temp <= Rep.tgtHi);
+  const span = Rep.hi - Rep.lo;
+  const tb = $('rp-tempbar'); if (tb) tb.style.left = ((Rep.temp - Rep.lo) / span * 100).toFixed(1) + '%';
+  const ok = $('rp-ok'); if (ok) ok.classList.toggle('disabled', !(Rep.temp >= Rep.tgtLo && Rep.temp <= Rep.tgtHi));
+  if (Rep.active && !Rep.done && Rep.temp >= Rep.tgtLo && Rep.temp <= Rep.tgtHi) { repHint('딱 좋아! 이제 [❄️ 적정 온도! 바람 켜기]를 눌러!'); repStep(1); }
+}
+
+/* ---- ④ 옆자리 시끄러워요!: 타이밍 게이지 초록 존에서 '주의 주기!' 2번 ---- */
+function repSetupNoise() {
+  Rep.phase = 'noise'; Rep.need = 2; Rep.hits = 0; Rep.needle = 0; Rep.ndir = 1; Rep.zhw = 0.15;
+  Rep.zc = rnd(0.4, 0.78);
+  repSetSteps(['초록 존에서 주의 주기 ×2']);
+  repStage(
+    '<div class="rp-noise">' +
+      '<div class="rp-lane"><div class="rp-lane-zone" id="rp-nzone"></div><div class="rp-lane-needle" id="rp-nneedle"></div></div>' +
+      '<div class="rp-noise-count" id="rp-ncount">주의 주기 0 / ' + Rep.need + '</div>' +
+      '<button class="rp-btn rp-shush" type="button" id="rp-shush">🤫 주의 주기!</button>' +
+    '</div>'
+  );
+  repNoiseZone();
+  repHint('바늘이 초록 존에 들어오면 [🤫 주의 주기!]를 눌러!');
+  const b = $('rp-shush');
+  if (b) b.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Rep.active || Rep.done || Rep.phase !== 'noise') return;
+    if (Math.abs(Rep.needle - Rep.zc) <= Rep.zhw) {
+      Rep.hits++;
+      try { Sound.calmTick(); } catch (er) {}
+      const cnt = $('rp-ncount'); if (cnt) cnt.textContent = '주의 주기 ' + Rep.hits + ' / ' + Rep.need;
+      if (Rep.hits >= Rep.need) { repStep(2); try { Sound.calmDone(); } catch (er) {} repSuccess(); return; }
+      let nz = rnd(0.2, 0.8);
+      for (let tr = 0; tr < 10 && Math.abs(nz - Rep.needle) < 0.34; tr++) nz = rnd(0.2, 0.8);
+      Rep.zc = nz; repNoiseZone(); repStep(1);
+      repHint('좋아! 한 번 더 — 초록 존에서 [🤫 주의 주기!]');
+    } else {
+      Rep.mistakes++;
+      try { Sound.buzz(); } catch (er) {}
+      repHint('타이밍 놓쳤다! 바늘이 초록 존에 들어올 때 눌러!');
+    }
+  }, { passive: false });
+}
+function repNoiseZone() {
+  const z = $('rp-nzone');
+  if (z) { z.style.left = ((Rep.zc - Rep.zhw) * 100).toFixed(1) + '%'; z.style.width = ((Rep.zhw * 2) * 100).toFixed(1) + '%'; }
+  const n = $('rp-nneedle'); if (n) n.style.left = (Rep.needle * 100).toFixed(1) + '%';
+}
+
+/* ---- ⑤ 영수증 3연타 · 휴지 리필 · 카드 단말기 꾹 ---- */
+function repSetupEtc() {
+  const lbl = (Rep.comp && Rep.comp.label) || '';
+  Rep.phase = 'etc'; Rep.pull = 0; Rep.tapAt = 0; Rep.hold = false;
+  let icon = '🧾', btnTxt = '🧾 영수증 3연타로 빼기!', hint = '걸린 영수증을 톡톡톡 3번 뽑자!', stepTxt = '영수증 3연타로 빼기';
+  if (lbl.indexOf('휴지') >= 0) { Rep.sub = 'tissue'; icon = '🧻'; btnTxt = '🧻 휴지 리필 3연타!'; hint = '휴지 롤을 톡톡톡 3번 채우자!'; stepTxt = '휴지 리필 3연타'; }
+  else if (lbl.indexOf('충전') >= 0) { Rep.sub = 'charge'; icon = '💳'; btnTxt = '💳 카드 단말기 꾹 눌러 재인식!'; hint = '카드 단말기 버튼을 1.3초 꾹 눌러 재인식하자!'; stepTxt = '카드 단말기 꾹 재인식'; }
+  else { Rep.sub = 'receipt'; }
+  repSetSteps([stepTxt]);
+  repStage(
+    '<div class="rp-etc">' +
+      '<div class="rp-paper" id="rp-paper">' + icon + '</div>' +
+      '<div class="rp-gauge"><i id="rp-gauge-fill"></i></div>' +
+      '<button class="rp-btn' + (Rep.sub === 'charge' ? ' hold' : '') + '" type="button" id="rp-pull">' + btnTxt + '</button>' +
+    '</div>'
+  );
+  repGauge(0);
+  repHint(hint);
+  const b = $('rp-pull');
+  if (!b) return;
+  if (Rep.sub === 'charge') {
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Rep.active || Rep.done) return;
+      Rep.hold = true; b.classList.add('holding'); Rep.holdStart = performance.now();
+      try { Sound.unlock(); Sound.ui(); } catch (er) {}
+    }, { passive: false });
+  } else {
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Rep.active || Rep.done) return;
+      const now = performance.now();
+      if (now - Rep.tapAt < 120) return;
+      Rep.tapAt = now;
+      Rep.pull = Math.min(3, Rep.pull + 1);
+      try { if (Rep.sub === 'tissue') Sound.plop(); else Sound.canCrack(); } catch (er) {}
+      repGauge(Rep.pull / 3 * 100);
+      const pp = $('rp-paper');
+      if (pp) { pp.classList.remove('shake'); void pp.offsetWidth; pp.classList.add('shake'); if (Rep.sub === 'receipt') pp.style.transform = 'translateX(' + (Rep.pull * 9) + 'px)'; }
+      repHint((Rep.sub === 'tissue' ? '휴지 리필 ' : '영수증 뽑기 ') + Rep.pull + ' / 3!'); repStep(Rep.pull);
+      if (Rep.pull >= 3) { try { Sound.ding(); } catch (er) {} repSuccess(); }
+    }, { passive: false });
+  }
+}
+
+// 프레임마다 호출 — 모달 동안 월드 시간·인내심은 정지되므로 여기서 미니게임만 진행
+function updateRepair(dt) {
+  if (!Rep.active || Rep.done) return;
+  if (Rep.type === 'lag') {
+    const nowMs = performance.now();
+    if (Rep.phase === 'hold') {
+      // v5.2: 프레임 속도와 무관한 실제 시간(performance.now) 기준 1.2초 홀드
+      if (Rep.hold && Rep.holdStart) {
+        Rep.p = clamp((nowMs - Rep.holdStart) / 1200, 0, 1);
+        if (Rep.p - (Rep._holdTick || 0) > 0.22) { Rep._holdTick = Rep.p; try { Sound.cookBlip(); } catch (e) {} }
+      } else {
+        Rep.holdStart = 0;
+        if (Rep.p > 0) Rep.p = Math.max(0, Rep.p - dt * 2.4);
+      }
+      repGauge(Rep.p * 100);
+      const pct = $('rp-pct');
+      if (pct) pct.textContent = Rep.p > 0.01 ? (Rep.hold ? '⏻ 꾹... ' + Math.round(Rep.p * 100) + '%' : '계속 꾹 누르고 있어!') : '⏻ 전원 버튼을 1.2초 꾹!';
+      if (Rep.p >= 1) {
+        Rep.p = 0; Rep.hold = false; Rep.holdStart = 0; Rep.phase = 'off'; Rep._holdTick = 0;
+        const b = $('rp-power'); if (b) b.classList.remove('on');
+        const sc = $('rp-screen'); if (sc) { sc.classList.add('off'); sc.textContent = '⚫ 전원 꺼짐'; }
+        repGauge(0);
+        const pct2 = $('rp-pct'); if (pct2) pct2.textContent = '⚫ 전원 꺼짐 — 다시 켜기!';
+        try { Sound.fireOff(); } catch (e) {}
+        repHint('전원이 꺼졌다! 이제 전원 버튼을 톡 눌러 다시 켜자!');
+        repStep(1);
+      }
+    } else if (Rep.phase === 'boot') {
+      Rep.bootP = clamp((nowMs - Rep.bootStart) / 2200, 0, 1);
+      repGauge(Rep.bootP * 100);
+      const pctTxt = Math.round(Math.min(1, Rep.bootP) * 100) + '%';
+      const sc = $('rp-screen'); if (sc) sc.textContent = Rep.bootP >= 1 ? '✅ 정상 부팅!' : '💻 부팅 ' + pctTxt;
+      const pct = $('rp-pct'); if (pct) pct.textContent = Rep.bootP >= 1 ? '✅ 부팅 완료!' : '부팅 중... ' + pctTxt;
+      if (Rep.bootP - Rep._bootSnd > 0.35) { Rep._bootSnd = Rep.bootP; try { Sound.cookBlip(); } catch (e) {} }
+      if (Rep.bootP >= 1) { repStep(3); try { Sound.ding(); } catch (e) {} repSuccess(); }
+    }
+    return;
+  }
+  if (Rep.type === 'noise') {
+    const sp = 0.42 + Rep.hits * 0.10;
+    Rep.needle += Rep.ndir * sp * dt;
+    if (Rep.needle > 1) { Rep.needle = 1; Rep.ndir = -1; }
+    if (Rep.needle < 0) { Rep.needle = 0; Rep.ndir = 1; }
+    const n = $('rp-nneedle'); if (n) n.style.left = (Rep.needle * 100).toFixed(1) + '%';
+    return;
+  }
+  if (Rep.type === 'etc' && Rep.sub === 'charge') {
+    if (Rep.hold && Rep.holdStart) {
+      Rep.p = clamp((performance.now() - Rep.holdStart) / 1300, 0, 1);
+      if (Rep.p - (Rep._holdTick || 0) > 0.22) { Rep._holdTick = Rep.p; try { Sound.cookBlip(); } catch (e) {} }
+    } else {
+      Rep.holdStart = 0;
+      if (Rep.p > 0) Rep.p = Math.max(0, Rep.p - dt * 2.4);
+    }
+    repGauge(Rep.p * 100);
+    if (Rep.p >= 1) { Rep.p = 0; Rep.hold = false; Rep.holdStart = 0; repStep(1); try { Sound.ding(); } catch (e) {} repSuccess(); }
+    else if (!Rep.hold && Rep.p <= 0.01) repHint('카드 단말기 버튼을 1.3초 꾹 누르고 있어!');
+    return;
+  }
+}
+
+/* v5.2: 꾹 누르기(홀드) 해제 — 손을 떼면 언제나 안전하게 해제 */
+function repReleaseHold() {
+  if (!Rep.active) return;
+  Rep.hold = false;
+  try {
+    const pb = $('rp-power'); if (pb) pb.classList.remove('on');
+    const pl = $('rp-pull'); if (pl) pl.classList.remove('holding');
+  } catch (e) {}
+}
+window.addEventListener('pointerup', repReleaseHold);
+window.addEventListener('pointercancel', repReleaseHold);
+window.addEventListener('blur', repReleaseHold);
+
+/* =========================================================
+   입력 (탭 레이캐스트 · 조이스틱 · 키보드 · 드래그 카메라)
+   ========================================================= */
+const raycaster = new T.Raycaster();
+const ndc = new T.Vector2();
+const floorPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+const stageEl = $('stage');
+let dragInfo = null;
+
+function pruneHitTargets() {
+  W.hitTargets = W.hitTargets.filter((o) => {
+    let p = o;
+    while (p.parent) p = p.parent;
+    return p === scene;
+  });
+}
+/* ---- v5.2: 탭 리플·클릭 이동 완전 제거 (함수는 호환용으로 남기되 아무 일도 하지 않음) ---- */
+const rippleLayer = null;
+function spawnRipple() { /* v5.2: 탭 리플 제거 */ }
+function tapFloorPoint() { /* v5.2: 바닥 클릭 이동 제거 — 알바는 조이스틱으로만 이동 */ }
+
+/* ---- v5.2: 가까이서만? 직접 상호작용 — 거리·위치 판정 헬퍼 ---- */
+function albaDist(x, z) { return Math.hypot(alba.x - x, alba.z - z); }
+function nearStove() { return alba.x > -5.25 && alba.x < -3.55 && alba.z > 1.15 && alba.z < 6.05; }
+function nearMonitor() { return alba.x > -5.25 && alba.x < -3.45 && alba.z > 1.15 && alba.z < 4.95; }
+function nearTray() { return albaDist(L.trayStand.x, L.trayStand.z) < 1.38; }
+function nearGuest(g) { return g && albaDist(g.x, g.z) < INTERACT_R + 0.3; }
+function nearKiosk() { return albaDist(L.kioskRoute.x, L.kioskRoute.z) < 1.4; }
+// 좌석 하나에서 지금 바로 할 수 있는 상호작용(가까울 때만) — 상황 버튼·탭·버블 공용
+function seatCandidate(seat) {
+  if (!seat) return null;
+  const d = albaDist(seat.sx, seat.sz);
+  if (d > INTERACT_R) return null;
+  const c = seat.customer;
+  if (c && c.angry) return { kind: 'calm', pri: 0, ico: '🥤', lbl: '진정!', sub: (c.angry.gauge || 0) + '/3 콕콕', fn: function () { alba.calmSeatId = seat.id; calmTap(seat); } };
+  if (seat.complaint && seat.complaint.status === 'queued') {
+    const cp = seat.complaint;
+    return { kind: 'repair', pri: 1, ico: '🛠️', lbl: '수리', sub: cp.icon + ' ' + (cp.type === 'lag' ? '재부팅' : cp.type === 'gear' ? '장비교체' : cp.type === 'air' ? '에어컨' : cp.type === 'noise' ? '소음주의' : '고장조치'), fn: function () { openRepairModal(seat, cp); } };
+  }
+  if (c && c.check && !c.check.done) return { kind: 'check', pri: 2, ico: '🪪', lbl: '신분증', sub: seat.id + '번 · ' + Math.ceil(c.check.t) + '초', fn: function () { openIDModal(c, 'seat'); } };
+  if (alba.carry) {
+    const o = alba.carry;
+    if (o.seatId === seat.id && seat.order === o && seat.state === 'waiting' && o.status === 'carried') {
+      return { kind: 'deliver', pri: 3, ico: '🍽️', lbl: '서빙', sub: o.item.icon + ' ' + o.item.name + ' → ' + seat.id + '번', fn: function () { doDeliver(seat, o); } };
+    }
+  }
+  if (seat.state === 'dirty') return { kind: 'clean', pri: 4, ico: '🧹', lbl: '청소', sub: seat.id + '번 자리', fn: function () { doClean(seat); } };
+  return null;
+}
+function handleTap(cx, cy) {
+  if (S.mode !== 'playing' || S.modal) return;
+  if (R2D.active) { handleTap2D(cx, cy); return; }
+  pruneHitTargets();
+  const rect = canvasEl.getBoundingClientRect();
+  ndc.x = ((cx - rect.left) / rect.width) * 2 - 1;
+  ndc.y = -((cy - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(W.hitTargets, false);
+  if (hits.length) {
+    const it = hits[0].object.userData.interact;
+    if (it) {
+      if (it.kind === 'seat') { seatTap(S.seats[it.seatId - 1]); return; }
+      if (it.kind === 'guest') {
+        const g = S.guests.find((x) => x.id === it.guestId);
+        if (g) guestTap(g);
+        return;
+      }
+      if (it.kind === 'station') { stationTap(); return; }
+      if (it.kind === 'door') { doorTap(); return; }
+      if (it.kind === 'kiosk') { kioskTap(); return; }
+      if (it.kind === 'counter' || it.kind === 'pos') { counterTap(); return; }
+    }
+  }
+  // v5.2: 빈 바닥 탭 → 아무 일도 없음! (클릭 이동·리플 완전 제거 — 오직 조이스틱으로만 이동)
+}
+function doorTap() {
+  if (S.mode !== 'playing' || S.modal) return;
+  for (let i = 0; i < S.guests.length; i++) {
+    const g = S.guests[i];
+    if (g.state === 'waiting' && nearGuest(g)) { try { Sound.tap(); } catch (e) {} openIDModal(g, 'door'); return; }
+  }
+  toast(S.night ? '🚪 출입문 — 야간엔 신규 손님 신분증 검사 필수!' : '🚪 출입문 — 21:59까지는 자유입장!', '', 1200);
+}
+function kioskTap() {
+  if (S.mode !== 'playing' || S.modal) return;
+  if (!nearKiosk()) { toast('💳 키오스크 앞으로 걸어가세요!', '', 1000); return; }
+  try { Sound.tap(); Sound.coin(); } catch (e) {}
+  spawnFloat('💳 무인 결제 키오스크 · 1시간 1,000원!', [alba.x, 1.62, alba.z], '#7dffc4', 1.1);
+  toast('💳 키오스크: 요금 충전 · 시간 선택 · 카드 결제 OK!', 'good', 1200);
+}
+function counterTap() {
+  if (S.mode !== 'playing' || S.modal) return;
+  if (!nearMonitor()) { toast('📋 조리실 안쪽 모니터 앞으로 가까이 가세요!', '', 1100); return; }
+  try { Sound.tap(); } catch (e) {}
+  if (posDrawerIsOpen()) closePosDrawer(); else openPosDrawer();
+}
+stageEl.addEventListener('pointerdown', function (e) {
+  if (S.mode !== 'playing' || S.modal) return;
+  Sound.unlock();
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  dragInfo = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), moved: false };
+  try { stageEl.setPointerCapture(e.pointerId); } catch (err) {}
+});
+stageEl.addEventListener('pointermove', function (e) {
+  if (!dragInfo || e.pointerId !== dragInfo.id) return;
+  const dx = e.clientX - dragInfo.lx, dy = e.clientY - dragInfo.ly;
+  dragInfo.lx = e.clientX; dragInfo.ly = e.clientY;
+  const total = Math.hypot(e.clientX - dragInfo.x0, e.clientY - dragInfo.y0);
+  if (!dragInfo.moved && total > 10) dragInfo.moved = true;
+  if (joy.active && joy.pid === e.pointerId) return;   // v5.3: 동적 조이스틱 드래그 중엔 카메라 패닝 안 함
+  if (dragInfo.moved) {
+    // v4: 빈 공간 드래그 = 매장 패닝 (카메라 추적 잠시 풀고 시점 이동)
+    if (cam.mode === 'overview') { cam.mode = 'follow'; refreshViewBtn(); }
+    cam.manual = true;
+    const k = cam.dist * 0.00055;
+    cam.tx = clamp(cam.tx - dx * k, -5.6, 5.6);
+    cam.tz = clamp(cam.tz - dy * k * 1.7, -8.8, 9.8);
+    updateCamera();
+  }
+});
+function endStagePointer(e) {
+  if (!dragInfo || e.pointerId !== dragInfo.id) return;
+  const d = dragInfo;
+  dragInfo = null;
+  const dt = performance.now() - d.t;
+  if ((joy._tapGuardAt && performance.now() - joy._tapGuardAt < 80 && joy._tapGuardPid === e.pointerId && joy._tapGuardMoved) || (joy.active && joy.pid === e.pointerId && joy.moved >= JOY_DRAG_PX)) return;   // v5.3: 조이스틱 드래그는 탭이 아님
+  if (!d.moved && dt < 700) handleTap(e.clientX, e.clientY);
+}
+stageEl.addEventListener('pointerup', endStagePointer);
+stageEl.addEventListener('pointercancel', function (e) { if (dragInfo && e.pointerId === dragInfo.id) dragInfo = null; });
+
+// 키보드
+const keys = {};
+window.addEventListener('keydown', function (e) {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright' || k === ' ') e.preventDefault();
+  keys[k] = true;
+  if (k === 'm') toggleMute();
+  if (k === 'enter' && S.mode === 'title') { const b = $('btn-start'); if (b) b.click(); }
+  // v5.2: 데스크톱 보조 — E/스페이스로 상황 버튼 실행
+  if ((k === 'e' || k === ' ') && !e.repeat && S.mode === 'playing' && !S.modal) actionClick();
+});
+window.addEventListener('keyup', function (e) { keys[e.key.toLowerCase()] = false; });
+function keyVector() {
+  let x = 0, z = 0;
+  if (keys['a'] || keys['arrowleft']) x -= 1;
+  if (keys['d'] || keys['arrowright']) x += 1;
+  if (keys['w'] || keys['arrowup']) z -= 1;
+  if (keys['s'] || keys['arrowdown']) z += 1;
+  return { x: x, z: z };
+}
+/* ---- v5.3: 로블록스 모바일 스타일 동적 플로팅 조이스틱 (Dynamic Thumbstick)
+   - 평소(유휴): 완전히 숨김(opacity 0 · pointer-events none) → 화면이 깔끔!
+   - 캔버스(플레이 영역) 아무 곳이나 누르고 7px 이상 드래그하는 순간, 누른 최초 좌표(origin)에
+     조이스틱 베이스가 생성되어 표시되고 노브가 손가락을 따라 부드럽게 움직인다(최대 반경 JOY_RADIUS 클램프)
+   - 짧은 탭(드래그 없음): 조이스틱 안 뜨고 이동 0 (기존 탭 상호작용은 그대로)
+   - 멀티터치: 활성 pointerId만 추적, 다른 손가락은 무시
+   - pointerup / pointercancel / blur / visibilitychange / 모달 열림 → 즉시 중립 + 숨김
+   - 벡터: 화면 오른쪽 = +X, 화면 아래 = +Z (카메라 시선과 100% 일치) ---- */
+let joyEnabled = true;   // v5.3: 동적 조이스틱 항상 ON (호환용 플래그)
+const JOY_RADIUS = 46;   // 동적 베이스 반경(px) — 노브 최대 이동 거리
+const JOY_DRAG_PX = 7;   // 이만큼(px) 드래그하면 그 자리에 조이스틱 베이스 생성
+const joy = { el: null, base: null, knob: null, active: false, shown: false, pid: null, touchId: null, x: 0, y: 0, ox: 0, oy: 0, moved: 0 };
+function joyHide() {
+  joy.shown = false;
+  try { if (joy.el) joy.el.classList.remove('active'); } catch (e) {}
+  try { if (joy.knob) joy.knob.style.transform = 'translate(0px,0px)'; } catch (e) {}
+}
+function joyReset() {
+  joy.active = false; joy.shown = false; joy.pid = null; joy.touchId = null; joy.x = 0; joy.y = 0; joy.moved = 0;
+  joyHide();
+}
+function applyJoyUi() {
+  // v5.3: 조이스틱은 평소 완전히 숨김 — 플레이 중 캔버스를 누르고 드래그하는 순간 그 자리에 나타난다!
+  const show = S.mode === 'playing';
+  const jEl = $('joy');
+  if (jEl) jEl.classList.toggle('hidden', !show);
+  if (!show) joyReset();
+}
+function setJoyEnabled() { joyEnabled = true; applyJoyUi(); }   // 호환용
+function toggleJoySetting(e) { try { if (e && e.cancelable && e.preventDefault) e.preventDefault(); } catch (err) {} }
+(function initJoy() {
+  joy.el = $('joy'); joy.base = $('joy-base'); joy.knob = $('joy-knob');
+  if (!joy.el || !joy.base) return;
+  function canJoy() { return joyEnabled && S.mode === 'playing' && !S.modal; }
+  function isUiTarget(t) {
+    if (!t || !t.closest) return false;
+    return !!t.closest('button, a, input, textarea, select, #hud, #side-btns, #pos-bar, #pos-drawer, #controls, #ctx-btn, .modal, #title-screen, .screen, #toasts, #curfew-banner, .bubble, #joy');
+  }
+  function joyShowAt(ox, oy) {
+    joy.ox = ox; joy.oy = oy;
+    if (joy.el) { joy.el.style.left = ox + 'px'; joy.el.style.top = oy + 'px'; joy.el.classList.add('active'); }
+    joy.shown = true;
+    if (joy.knob) joy.knob.style.transform = 'translate(0px,0px)';
+  }
+  function setFromPoint(cx0, cy0) {
+    let dx = cx0 - joy.ox, dy = cy0 - joy.oy;
+    const len = Math.hypot(dx, dy);
+    if (len > JOY_RADIUS) { dx = dx / len * JOY_RADIUS; dy = dy / len * JOY_RADIUS; }
+    joy.x = dx / JOY_RADIUS; joy.y = dy / JOY_RADIUS;
+    if (joy.knob) joy.knob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+  }
+  function stopEv(e) { try { if (e && e.cancelable && e.preventDefault) e.preventDefault(); } catch (err) {} }
+  function startJoy(pid, x0, y0, touchId) {
+    joy.active = true; joy.pid = pid; joy.touchId = (touchId === undefined ? null : touchId);
+    joy.x = 0; joy.y = 0; joy.moved = 0; joy.ox = x0; joy.oy = y0; joy.shown = false;
+    try { Sound.unlock(); } catch (err) {}
+  }
+  function moveJoy(x0, y0) {
+    if (!joy.active) return;
+    joy.moved = Math.max(joy.moved, Math.hypot(x0 - joy.ox, y0 - joy.oy));
+    if (!joy.shown) {
+      if (joy.moved < JOY_DRAG_PX) return;     // 짧은 탭은 조이스틱 안 띄움 (이동 0)
+      joyShowAt(joy.ox, joy.oy);
+    }
+    setFromPoint(x0, y0);
+  }
+  if (window.PointerEvent) {
+    window.addEventListener('pointerdown', function (e) {
+      if (!canJoy()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (joy.active) return;                    // 멀티터치: 먼저 잡은 손가락만 추적
+      if (isUiTarget(e.target)) return;
+      startJoy(e.pointerId, e.clientX, e.clientY);
+    }, { passive: true, capture: true });
+    window.addEventListener('pointermove', function (e) {
+      if (!joy.active || e.pointerId !== joy.pid) return;
+      if (joy.shown) stopEv(e);
+      moveJoy(e.clientX, e.clientY);
+    }, { passive: false, capture: true });
+    window.addEventListener('pointerup', function (e) {
+      if (!joy.active || e.pointerId !== joy.pid) return;
+      joy._tapGuardPid = e.pointerId; joy._tapGuardAt = performance.now(); joy._tapGuardMoved = joy.shown || joy.moved >= JOY_DRAG_PX;
+      joyReset();
+    }, { passive: true, capture: true });
+    window.addEventListener('pointercancel', function (e) {
+      if (!joy.active || e.pointerId !== joy.pid) return;
+      joyReset();
+    }, { passive: true, capture: true });
+  } else {
+    // 구형 WebView 폴백: touch 이벤트 단일 처리
+    window.addEventListener('touchstart', function (e) {
+      if (!canJoy()) return;
+      if (joy.active) return;
+      const t = e.changedTouches && e.changedTouches[0]; if (!t) return;
+      if (isUiTarget(t.target || e.target)) return;
+      startJoy(t.identifier, t.clientX, t.clientY, t.identifier);
+    }, { passive: true });
+    window.addEventListener('touchmove', function (e) {
+      if (!joy.active) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === joy.touchId) { if (joy.shown) stopEv(e); moveJoy(t.clientX, t.clientY); return; }
+      }
+    }, { passive: false });
+    window.addEventListener('touchend', function (e) {
+      if (!joy.active) return;
+      for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === joy.touchId) { joyReset(); return; }
+    }, { passive: true });
+    window.addEventListener('touchcancel', function (e) {
+      if (!joy.active) return;
+      for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === joy.touchId) { joyReset(); return; }
+    }, { passive: true });
+  }
+  window.addEventListener('blur', function () { joyReset(); });
+  window.addEventListener('pagehide', function () { joyReset(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) joyReset(); });
+  window.addEventListener('contextmenu', function (e) { if (joy.shown) stopEv(e); });
+})();
+function getMoveVector() {
+  // v5.2: 조이스틱 우선(속도 비례) → 없으면 데스크톱 키보드(WASD/방향키)
+  if (joy.active) {
+    const m = Math.hypot(joy.x, joy.y);
+    if (m > 0.14) {
+      const k = clamp((m - 0.08) / 0.9, 0.22, 1);
+      return { x: joy.x / m, z: joy.y / m, mag: k };
+    }
+    return { x: 0, z: 0, mag: 0 };
+  }
+  const k = keyVector();
+  const mag = Math.hypot(k.x, k.z);
+  return { x: k.x, z: k.z, mag: Math.min(1.4, mag) };
+}
+function manualMoveAlba(mv, dt) {
+  if (alba.plan.length || alba.actT > 0) { albaCancel(); alba.calmSeatId = null; }
+  alba.surpriseT = 0;
+  cam.manual = false;
+  const len = Math.hypot(mv.x, mv.z) || 1;
+  const nx = mv.x / len, nz = mv.z / len;
+  const sp = alba.speed * Math.min(1, mv.mag) * dt;
+  // v5.3: 원-대-사각형(Circle vs AABB) push-out + 서브스텝 — 책상·가구·벽에 절대 파고들지 않고 미끄러지듯 이동!
+  const x0 = alba.x, z0 = alba.z;
+  const res = moveCircle(x0, z0, nx * sp, nz * sp, PLAYER_R);
+  alba.x = res.x; alba.z = res.z;
+  const mvx = alba.x - x0, mvz = alba.z - z0;
+  const moved = Math.hypot(mvx, mvz);
+  const faceX = moved > 0.0008 ? mvx : nx, faceZ = moved > 0.0008 ? mvz : nz;
+  alba.yaw = Math.atan2(faceX, faceZ);
+  alba.group.rotation.y = angleLerp(alba.group.rotation.y, alba.yaw, dt * 14);
+  alba.moving = moved > 0.0008;
+  const refs = alba.refs;
+  if (moved > 0.0008) {
+    alba.walkT += dt * 11;
+    const sw = Math.sin(alba.walkT);
+    refs.legL.rotation.x = sw * 0.72; refs.legR.rotation.x = -sw * 0.72;
+    if (alba.carry) { refs.armR.rotation.x = -2.35; refs.armL.rotation.x = -sw * 0.45; }
+    else { refs.armL.rotation.x = -sw * 0.66; refs.armR.rotation.x = sw * 0.66; }
+    alba.group.position.set(alba.x, Math.abs(Math.sin(alba.walkT)) * 0.045, alba.z);
+    if (sw > 0.96 || sw < -0.96) {
+      if (!alba._stepSndAt || performance.now() - alba._stepSndAt > 260) {
+        alba._stepSndAt = performance.now();
+        Sound.step();
+      }
+    }
+  } else {
+    // 벽에 막혀 제자리 — 걷기 모션만 살짝 멈춤
+    refs.legL.rotation.x = lerp(refs.legL.rotation.x, 0, dt * 14);
+    refs.legR.rotation.x = lerp(refs.legR.rotation.x, 0, dt * 14);
+    alba.group.position.set(alba.x, 0, alba.z);
+  }
+}
+
+// v5.2: 우하단 상황별 큰 상호작용 버튼 (#ctx-btn) — 가까이 가면 뜨는 원터치 액션
+let ctxAction = null;
+let _ctxSig = '';
+const ctxBtn = $('ctx-btn');
+function computeContextAction() {
+  // 1) 좌석 — 민원 수리 > 진정 > 신분증 > 서빙 > 청소 (가장 급한 것 우선, 같으면 가까운 것)
+  let best = null, bestD = 1e9;
+  for (let i = 0; i < W.seats.length; i++) {
+    const seat = W.seats[i];
+    const cnd = seatCandidate(seat);
+    if (!cnd) continue;
+    const d = albaDist(seat.sx, seat.sz);
+    if (!best || cnd.pri < best.pri || (cnd.pri === best.pri && d < bestD)) { best = cnd; bestD = d; }
+  }
+  if (best) return best;
+  // 2) 완성 트레이 픽업 (손이 빈 경우)
+  if (!alba.carry && nearTray()) {
+    for (let i = 0; i < S.orders.length; i++) {
+      const o = S.orders[i];
+      if (o.status === 'ready') return { kind: 'pickup', pri: 1, ico: '🍽️', lbl: '픽업', sub: o.item.icon + ' ' + o.seatId + '번 ' + o.item.name, fn: function () { try { Sound.tap(); } catch (e) {} doPickup(o); } };
+    }
+  }
+  // 3) 조리실 가스레인지 앞 — 대기 주문 조리
+  if (nearStove()) {
+    const q = queuedOrders();
+    const busy = S.orders.filter(function (o) { return o.status === 'cooking' || o.status === 'ready'; }).length;
+    if (q.length && freeBurner() >= 0 && busy < 3) {
+      const order = q.find(function (o) { return o.id === S.cookPick; }) || q[0];
+      return { kind: 'cook', pri: 2, ico: '🍳', lbl: '조리', sub: order.item.icon + ' ' + order.seatId + '번 ' + order.item.name, fn: function () { doStartCook(order); } };
+    }
+  }
+  // 4) 문 앞 대기 손님 — 야간 신분증 검사
+  for (let i = 0; i < S.guests.length; i++) {
+    const g = S.guests[i];
+    if (g.state === 'waiting' && nearGuest(g)) return { kind: 'check', pri: 2, ico: '🪪', lbl: '신분증', sub: '입구 손님 검사', fn: function () { try { Sound.tap(); } catch (e) {} openIDModal(g, 'door'); } };
+  }
+  // 5) 조리실 안쪽 모니터 카운터 — 카운터 POS
+  if (nearMonitor()) return { kind: 'pos', pri: 5, ico: '📋', lbl: 'POS', sub: '주문·민원 ' + posQueue().length + '건', fn: function () { if (posDrawerIsOpen()) closePosDrawer(); else openPosDrawer(); } };
+  // 6) 시간계산 키오스크
+  if (nearKiosk()) return { kind: 'kiosk', pri: 6, ico: '💳', lbl: '키오스크', sub: '요금 충전', fn: function () { kioskTap(); } };
+  return null;
+}
+function updateActionButton() {
+  if (!ctxBtn) return;
+  const a = computeContextAction();
+  ctxAction = a;
+  if (!a) {
+    if (!ctxBtn.classList.contains('hidden')) ctxBtn.classList.add('hidden');
+    _ctxSig = '';
+    return;
+  }
+  if (a.kind === 'calm' && a.seat) alba.calmSeatId = a.seat.id;
+  if (ctxBtn.classList.contains('hidden')) ctxBtn.classList.remove('hidden');
+  const sig = a.ico + '|' + a.lbl + '|' + a.sub + '|' + (a.kind || '');
+  if (sig !== _ctxSig) {
+    _ctxSig = sig;
+    const ic = $('ctx-ico'), lb = $('ctx-lbl'), sb = $('ctx-sub');
+    if (ic) ic.textContent = a.ico;
+    if (lb) lb.textContent = a.lbl;
+    if (sb) sb.textContent = a.sub;
+    ctxBtn.setAttribute('data-kind', a.kind || '');
+  }
+}
+function hideActionBtn() {
+  ctxAction = null; _ctxSig = '';
+  try { if (ctxBtn) ctxBtn.classList.add('hidden'); } catch (e) {}
+}
+function actionClick(e) {
+  if (e) { try { e.preventDefault(); e.stopPropagation(); } catch (err) {} }
+  if (S.mode !== 'playing' || S.modal) return;
+  const a = ctxAction || computeContextAction();
+  if (!a) return;
+  try { Sound.unlock(); } catch (err) {}
+  try { a.fn(); } catch (err) { bootErrors.push('ctx:' + (err && err.message)); }
+}
+if (ctxBtn) ctxBtn.addEventListener('pointerdown', actionClick, { passive: false });
+
+/* =========================================================
+   버튼 핸들러 — iOS WebView 터치/오디오 예외에도 절대 죽지 않게
+   ========================================================= */
+function bindTapButton(el, fn) {
+  if (!el) return;
+  let last = 0;
+  function fire(e) {
+    const now = Date.now();
+    if (now - last < 350) return;
+    last = now;
+    try { fn(e); } catch (err) { bootErrors.push('btn:' + (err && err.message)); showErr(err && err.message ? err.message : String(err)); }
+  }
+  el.addEventListener('click', fire);
+  el.addEventListener('touchend', function (e) {
+    try { if (e.cancelable && e.preventDefault) e.preventDefault(); } catch (err) {}
+    fire(e);
+  }, { passive: false });
+}
+let startLatchAt = 0;
+function safeStart(e) {
+  try { if (e && e.cancelable && e.preventDefault) e.preventDefault(); } catch (err) {}
+  try { if (e && e.stopPropagation) e.stopPropagation(); } catch (err) {}
+  const now = Date.now();
+  if (now - startLatchAt < 450) return;
+  if (S.mode === 'playing') return;
+  startLatchAt = now;
+  try { Sound.unlock(); } catch (err) {}
+  try { Sound.tap(); } catch (err) {}
+  try {
+    startRun(S.day);
+  } catch (err) {
+    bootErrors.push('start:' + (err && err.message));
+    try {
+      S.mode = 'playing'; S.modal = null;
+      const ts = $('title-screen'); if (ts) ts.classList.add('hidden');
+      const sm = $('settle-modal'); if (sm) sm.classList.add('hidden');
+      const hm = $('hud'); if (hm) hm.classList.remove('hidden');
+      const cm = $('controls'); if (cm) cm.classList.remove('hidden');
+    } catch (e2) {}
+    showErr('시작 중 문제: ' + (err && err.message ? err.message : err));
+  }
+}
+bindTapButton($('btn-start'), function (e) { safeStart(e); });
+bindTapButton($('btn-reset-day'), function () { try { store.set(K.DAY, 1); Sound.ui(); refreshTitleStats(); } catch (e) {} });
+bindTapButton($('btn-mute'), function () { try { toggleMute(); } catch (e) {} });
+// ---- v5.3: 홈 메뉴 버튼 (고용 상점 · 게임 방법 · 소리 · 플레이 중 홈 복귀) ----
+bindTapButton($('btn-home-shop'), function () { try { Sound.unlock(); if (S.mode !== 'title' || S.modal) return; openShop(); } catch (e) {} });
+bindTapButton($('btn-home-guide'), function () { try { Sound.unlock(); if (S.mode !== 'title' || S.modal) return; openGuide(); } catch (e) {} });
+bindTapButton($('btn-home-mute'), function () { try { toggleMute(); } catch (e) {} });
+bindTapButton($('guide-close'), function () { try { closeGuide(); } catch (e) {} });
+bindTapButton($('guide-ok'), function () { try { closeGuide(); } catch (e) {} });
+bindTapButton($('btn-home'), function () { try { Sound.unlock(); openHomeConfirm(); } catch (e) {} });
+bindTapButton($('hc-cancel'), function () { try { closeHomeConfirm(); } catch (e) {} });
+bindTapButton($('hc-ok'), function () { try { const m = $('home-confirm'); if (m) m.classList.add('hidden'); Sound.ui(); goTitle(); } catch (e) {} });
+bindTapButton($('btn-id-pass'), function () { try { Sound.ui(); decideID(true, false); } catch (e) {} });
+bindTapButton($('btn-id-cut'), function () { try { Sound.ui(); decideID(false, false); } catch (e) {} });
+bindTapButton($('btn-nextday'), function () {
+  try {
+    Sound.unlock();
+    Sound.tap();
+    const next = S.day + 1;
+    store.set(K.DAY, next);
+    $('settle-modal').classList.add('hidden');
+    startRun(next);
+  } catch (e) {}
+});
+bindTapButton($('btn-retry'), function () {
+  try { Sound.unlock(); Sound.tap(); $('settle-modal').classList.add('hidden'); startRun(S.day); } catch (e) {}
+});
+bindTapButton($('btn-to-title'), function () {
+  try { Sound.unlock(); Sound.ui(); $('settle-modal').classList.add('hidden'); goTitle(); } catch (e) {}
+});
+bindTapButton($('btn-view'), function () {
+  try { Sound.unlock(); if (S.mode !== 'playing') return; setViewMode(cam.mode === 'overview' ? 'follow' : 'overview'); } catch (e) {}
+});
+bindTapButton($('btn-early'), function () {
+  try { Sound.unlock(); if (S.mode !== 'playing' || S.modal) return; Sound.ui(); endShift('early'); } catch (e) {}
+});
+// ---- v5: 고용 상점 · 카운터 POS 드로어 ----
+bindTapButton($('btn-shop'), function () {
+  try { Sound.unlock(); if (S.mode !== 'playing' || S.modal) return; openShop(); } catch (e) {}
+});
+// v5.2: 조이스틱 토글 버튼 제거 (항상 켜짐)
+bindTapButton($('pos-bar-btn'), function () {
+  try { Sound.unlock(); if (S.mode !== 'playing') return; if (posDrawerIsOpen()) closePosDrawer(); else openPosDrawer(); } catch (e) {}
+});
+bindTapButton($('posd-close'), function () { try { Sound.ui(); closePosDrawer(); } catch (e) {} });
+bindTapButton($('posd-backdrop'), function () { try { closePosDrawer(); } catch (e) {} });
+bindTapButton($('shop-close'), function () { try { if (S.modal === 'shop') closeShop(); } catch (e) {} });
+bindTapButton($('rep-close'), function () { try { Sound.unlock(); Sound.ui(); } catch (e) {} try { repClose(true); } catch (e) {} });
+try {
+  const _posList = $('posd-list');
+  if (_posList) _posList.addEventListener('click', function (e) {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-act]') : null;
+    if (!btn) return;
+    e.preventDefault(); e.stopPropagation();
+    const act = btn.getAttribute('data-act');
+    if (act === 'cook') posCook(Number(btn.getAttribute('data-oid')));
+    else if (act === 'resolve') posResolve(Number(btn.getAttribute('data-cid')));
+  });
+  const _shopList = $('shop-list');
+  if (_shopList) _shopList.addEventListener('click', function (e) {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-buy]') : null;
+    if (!btn) return;
+    e.preventDefault(); e.stopPropagation();
+    if (btn.disabled) return;
+    buyStaff(btn.getAttribute('data-buy'));
+  });
+} catch (e) {}
+
+/* =========================================================
+   v3: Canvas2D 쿼터뷰 폴백 렌더러 (#gl2d)
+   - WebGL/Three가 어떤 이유로 실패(NO_THREE·NO_WEBGL·CTX_LOST·RENDER_ERR)해도
+     절대 빈 어두운 화면이 나오지 않도록 PC방 매장 전체를 2D로 그립니다.
+   - 카메라 투영은 proj3() (THREE 카메라와 동일한 원근) → DOM 말풍선과 정확히 정렬.
+   - 정적 레이어(바닥·벽·간판·카운터·주방·좌석)는 캐시 캔버스, 캐릭터·파티클만 매 프레임.
+   ========================================================= */
+function cssHex(n) { return '#' + ('000000' + ((n >>> 0) & 0xffffff).toString(16)).slice(-6); }
+function mixHex(hex, f) {
+  let r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
+  if (f <= 1) { r = Math.round(r * f); g = Math.round(g * f); b = Math.round(b * f); }
+  else { const t = Math.min(1, f - 1); r = Math.round(r + (255 - r) * t); g = Math.round(g + (255 - g) * t); b = Math.round(b + (255 - b) * t); }
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+function colorCss(c) {
+  try {
+    if (c === null || c === undefined) return '#ffffff';
+    if (typeof c === 'string') return c;
+    if (typeof c === 'number') return cssHex(c);
+    if (typeof c.getStyle === 'function') return c.getStyle();
+    if (typeof c.getHex === 'function') return cssHex(c.getHex());
+  } catch (e) {}
+  return '#ffffff';
+}
+function pp(x, y, z) { return proj3(x, y, z); }
+function polyPath2D(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+}
+function fillPoly2D(ctx, pts, fill) { polyPath2D(ctx, pts); ctx.fillStyle = fill; ctx.fill(); }
+function strokePoly2D(ctx, pts, stroke, lw) { polyPath2D(ctx, pts); ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+function rrPathOnly(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, Math.min(Math.abs(w), Math.abs(h)) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+function rrFill2D(ctx, x, y, w, h, r, fill) { rrPathOnly(ctx, x, y, w, h, r); ctx.fillStyle = fill; ctx.fill(); }
+function drawBox2D(ctx, x0, x1, y0, y1, z0, z1, top, front, side) {
+  if (_view.ex > x1) fillPoly2D(ctx, [pp(x1, y0, z1), pp(x1, y0, z0), pp(x1, y1, z0), pp(x1, y1, z1)], side);
+  else if (_view.ex < x0) fillPoly2D(ctx, [pp(x0, y0, z0), pp(x0, y0, z1), pp(x0, y1, z1), pp(x0, y1, z0)], side);
+  fillPoly2D(ctx, [pp(x0, y0, z1), pp(x1, y0, z1), pp(x1, y1, z1), pp(x0, y1, z1)], front);
+  fillPoly2D(ctx, [pp(x0, y1, z0), pp(x1, y1, z0), pp(x1, y1, z1), pp(x0, y1, z1)], top);
+}
+function glowLine2D(ctx, ax, ay, az, bx, by, bz, color, lw, blur) {
+  const a = pp(ax, ay, az), b = pp(bx, by, bz);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = blur || 6; ctx.lineWidth = lw || 2;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.restore();
+}
+function drawTexQuad2D(ctx, img, x0, x1, yTop, yBot, z, alpha) {
+  if (!img || !img.width) return;
+  const tl = pp(x0, yTop, z), tr = pp(x1, yTop, z), bl = pp(x0, yBot, z);
+  const iw = img.width, ih = img.height;
+  ctx.save();
+  if (alpha !== undefined) ctx.globalAlpha = alpha;
+  ctx.transform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+/* v5.2: Y축으로 ry만큼 돌아간 세로 스크린 평면에 텍스처 매핑 (조리실 안쪽을 향하는 모니터 화면).
+   평면 로컬 +x(오른쪽) = (cos ry, 0, -sin ry) → 텍스트 왼쪽 → 오른쪽이 그대로 매핑되므로 미반전.
+   앞면(법선 = (sin ry, 0, cos ry)) 쪽에서 볼 때만 그린다. */
+function drawTexQuadRotY2D(ctx, img, cx, cy, cz, w, h, ry, alpha) {
+  if (!img || !img.width) return;
+  const nx = Math.sin(ry), nz = Math.cos(ry);
+  if ((_view.ex - cx) * nx + (_view.ez - cz) * nz <= 0.001) return;   // 뒷면이면 안 그림
+  const rx = Math.cos(ry), rz = -Math.sin(ry), hw = w / 2, hh = h / 2;
+  const tl = pp(cx - rx * hw, cy + hh, cz - rz * hw);
+  const tr = pp(cx + rx * hw, cy + hh, cz + rz * hw);
+  const bl = pp(cx - rx * hw, cy - hh, cz - rz * hw);
+  const br = pp(cx + rx * hw, cy - hh, cz + rz * hw);
+  const iw = img.width, ih = img.height;
+  ctx.save();
+  if (alpha !== undefined) ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y); ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y); ctx.closePath(); ctx.clip();
+  ctx.transform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+function drawFloorTex2D(ctx, img, x0, x1, z0, z1, y, alpha) {
+  // v5.1: 바닥에 눕힌 텍스처 (조리실 '입장 가능 구역' 표지)
+  if (!img || !img.width) return;
+  const bl = pp(x0, y, z1), br = pp(x1, y, z1), tr = pp(x1, y, z0), tl = pp(x0, y, z0);
+  const iw = img.width, ih = img.height;
+  ctx.save();
+  if (alpha !== undefined && alpha < 1) ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.moveTo(bl.x, bl.y); ctx.lineTo(br.x, br.y); ctx.lineTo(tr.x, tr.y); ctx.lineTo(tl.x, tl.y); ctx.closePath(); ctx.clip();
+  ctx.transform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+function glowText2D(ctx, text, px, py, size, color, glow) {
+  ctx.save();
+  ctx.font = '900 ' + Math.max(6, Math.round(size)) + 'px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (glow) { ctx.shadowColor = glow; ctx.shadowBlur = Math.max(4, size * 0.5); }
+  ctx.fillStyle = color; ctx.fillText(text, px, py);
+  ctx.restore();
+}
+
+// v5.3: 좌석 드로잉을 부품(책상·의자·동적요소)으로 분리 — 2D 깊이 정렬(가림 처리)에 재사용
+function drawSeatDesk2D(ctx, seat) {
+  const x = seat.x, z = seat.z, dz = z + L.deskOff;
+  const side = seat.side;
+  const acc = side < 0 ? '#ff3ea5' : '#35e7ff';
+  drawBox2D(ctx, x - 0.9, x + 0.9, 0.02, 0.68, dz - 0.4, dz + 0.4, '#1d1838', '#141030', '#0e0b22');
+  drawBox2D(ctx, x - 0.93, x + 0.93, 0.68, 0.74, dz - 0.45, dz + 0.45, '#342d6c', '#241f4e', '#1b1740');
+  glowLine2D(ctx, x - 0.9, 0.665, dz + 0.42, x + 0.9, 0.665, dz + 0.42, acc, 2, 5);
+  drawTexQuad2D(ctx, seat.numTex, x - 0.19, x + 0.19, 0.61, 0.23, dz + 0.408, 0.98);
+  drawBox2D(ctx, x - 0.27, x + 0.27, 0.74, 0.78, dz + 0.1, dz + 0.3, '#26263c', '#191926', '#12121c');
+  drawBox2D(ctx, x + 0.34, x + 0.62, 0.74, 0.79, dz + 0.07, dz + 0.33, '#2b2c46', '#22233a', '#1a1b2c');
+  drawBox2D(ctx, x - 0.05, x + 0.05, 0.74, 1.02, dz - 0.31, dz - 0.25, '#12131f', '#0b0c16', '#080910');
+  const mc = pp(x, 1.15, dz - 0.28);
+  const mw = 0.96 * mc.k, mh = 0.46 * mc.k;
+  ctx.save();
+  ctx.fillStyle = '#090a14'; rrPathOnly(ctx, mc.x - mw / 2, mc.y - mh / 2, mw, mh, mw * 0.06); ctx.fill();
+  ctx.strokeStyle = 'rgba(96,120,205,0.65)'; ctx.lineWidth = 1; ctx.stroke();
+  const sw = (mw - 8) / 2, shh = mh - 8;
+  if (seat.texA) ctx.drawImage(seat.texA, mc.x - mw / 2 + 3, mc.y - mh / 2 + 4, sw, shh);
+  if (seat.texB) ctx.drawImage(seat.texB, mc.x + 1.5, mc.y - mh / 2 + 4, sw, shh);
+  ctx.restore();
+  drawBox2D(ctx, x + 0.53, x + 0.79, 0.75, 1.25, dz - 0.31, dz + 0.11, '#1a1a28', '#101018', '#0c0c14');
+  const hue = ((seat.id * 0.07) % 1 + 1) % 1;
+  glowLine2D(ctx, x + 0.525, 0.84, dz - 0.05, x + 0.525, 1.2, dz - 0.05, 'hsl(' + Math.round(hue * 360) + ',100%,60%)', 2, 5);
+}
+function drawSeatChair2D(ctx, seat) {
+  const x = seat.x, z = seat.z;
+  const side = seat.side;
+  const acc = side < 0 ? '#ff3ea5' : '#35e7ff';
+  const cb = pp(x, 0.05, z);
+  ctx.save(); ctx.fillStyle = '#111119'; ctx.beginPath(); ctx.ellipse(cb.x, cb.y, 0.3 * cb.k, 0.14 * cb.k, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  drawBox2D(ctx, x - 0.27, x + 0.27, 0.40, 0.52, z - 0.27, z + 0.27, '#2e265e', '#1e1938', '#161230');
+  drawBox2D(ctx, x - 0.27, x + 0.27, 0.52, 1.32, z + 0.19, z + 0.31, '#272050', '#191532', '#120f28');
+  drawBox2D(ctx, x - 0.2, x + 0.2, 1.30, 1.48, z + 0.2, z + 0.3, '#2e265e', '#191532', '#120f28');
+  glowLine2D(ctx, x - 0.27, 0.62, z + 0.32, x - 0.27, 1.22, z + 0.32, acc, 1.6, 5);
+  glowLine2D(ctx, x + 0.27, 0.62, z + 0.32, x + 0.27, 1.22, z + 0.32, acc, 1.6, 5);
+}
+function drawSeatDyn2D(ctx, seat, t) {
+  const x = seat.x, z = seat.z, dz = z + L.deskOff;
+  // RGB 스트립 색 사이클 (의자 등받이)
+  const hue = ((t * 0.07 + seat.id * 0.19) % 1 + 1) % 1;
+  const rgb = 'hsl(' + Math.round(hue * 360) + ',100%,60%)';
+  glowLine2D(ctx, x - 0.27, 0.62, z + 0.33, x - 0.27, 1.22, z + 0.33, rgb, 2.2, 6);
+  glowLine2D(ctx, x + 0.27, 0.62, z + 0.33, x + 0.27, 1.22, z + 0.33, rgb, 2.2, 6);
+  // 모니터 글로우 (진상 붉은 경고 / 신분증 검사 핑크 / 완료 황금빛)
+  if (seat.monGlowMat && seat.monGlowMat.opacity > 0.02) {
+    const mc = pp(x, 1.13, dz - 0.26);
+    const col = colorCss(seat.monGlowMat.color);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, seat.monGlowMat.opacity + 0.15));
+    const g2 = ctx.createRadialGradient(mc.x, mc.y, 1, mc.x, mc.y, 0.8 * mc.k);
+    g2.addColorStop(0, col); g2.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(mc.x, mc.y, 0.8 * mc.k, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // 청소 안 된 더러운 컵/그릇
+  if (seat.dirtyGrp && seat.dirtyGrp.visible) {
+    const dc = pp(x, 0.8, dz + 0.1);
+    const s = 0.55 * dc.k;
+    ctx.save();
+    ctx.fillStyle = '#f2f2f2'; ctx.beginPath(); ctx.ellipse(dc.x + s * 0.9, dc.y + s * 0.08, s * 0.3, s * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e8e2d4'; ctx.beginPath(); ctx.ellipse(dc.x - s * 0.8, dc.y + s * 0.12, s * 0.42, s * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#8a5a30'; ctx.beginPath(); ctx.ellipse(dc.x - s * 0.8, dc.y + s * 0.07, s * 0.3, s * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+// v5.3: 2D 깊이 정렬 — COLLIDERS의 책상 발판 남쪽 면(z1)보다 뒤(북쪽)에 선 캐릭터는 책상에 가려지도록
+// 그 책상만 캐릭터 위에 다시 그린다. (의자는 다시 그리지 않아 앉은 손님을 덮지 않는다)
+function drawSeatOccluders2D(ctx, t) {
+  const chars = [];
+  if (alba && alba.group && alba.group.visible !== false && alba.group.parent) chars.push({ x: alba.x, z: alba.z });
+  for (let i = 0; i < S.guests.length; i++) { const g = S.guests[i]; if (g.group && g.group.parent) chars.push({ x: g.group.position.x, z: g.group.position.z }); }
+  for (let i = 0; i < W.seats.length; i++) { const c = W.seats[i].customer; if (c && c.group && c.group.parent) chars.push({ x: c.group.position.x, z: c.group.position.z }); }
+  for (let i = 0; i < S.leavers.length; i++) { const c = S.leavers[i]; if (c.group && c.group.parent) chars.push({ x: c.group.position.x, z: c.group.position.z }); }
+  for (let i = 0; i < (S.staff || []).length; i++) { const st = S.staff[i]; if (st.group && st.group.parent) chars.push({ x: st.group.position.x, z: st.group.position.z }); }
+  if (!chars.length) return;
+  const marks = [];
+  for (let i = 0; i < COLLIDERS.length; i++) {
+    const c = COLLIDERS[i];
+    if (c.kind !== 'desk') continue;
+    let hit = false;
+    for (let k = 0; k < chars.length; k++) {
+      const ch = chars[k];
+      if (ch.z >= c.z1 - 0.02) continue;                 // 책상 앞(남쪽)에 선 캐릭터는 가리지 않는다
+      if (ch.z < c.z0 - 1.2) continue;                   // 너무 먼 북쪽 책상은 제외
+      if (ch.x < c.x0 - 1.25 || ch.x > c.x1 + 1.25) continue;   // 화면상 겹칠 수 있는 좌우 범위
+      hit = true; break;
+    }
+    if (hit) marks.push(c);
+  }
+  if (!marks.length) return;
+  marks.sort(function (a, b) { return a.z1 - b.z1; });   // 먼(북쪽) 책상부터 → 가까운 책상이 마지막에 덮는다
+  for (let i = 0; i < marks.length; i++) {
+    const seat = W.seats[marks[i].ref - 1];
+    if (!seat) continue;
+    drawSeatDesk2D(ctx, seat);
+    drawSeatDyn2D(ctx, seat, t);
+  }
+}
+function drawStaticBack2D(ctx) {
+  const w = _view.w, h = _view.h;
+  const HW = L.halfW;
+  const tx = W.tex2d || {};
+  // 0) 배경
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#0b1234'); bg.addColorStop(0.55, '#070a1c'); bg.addColorStop(1, '#04050d');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+  // 1) 바닥 — 메인 홀 + 로비 (L자: 오른쪽 컴퓨터 존 아래는 L자 벽에서 끝)
+  const fz0 = L.zFar, fz1 = L.zNear, mz1 = L.lWallZ;
+  const mzz0 = L.backZ - 0.12, mzz1 = mz1 + 0.06, lx1 = L.lWallX + 0.06;
+  const fg = ctx.createLinearGradient(0, pp(0, 0, fz0).y, 0, pp(0, 0, fz1).y);
+  fg.addColorStop(0, '#16204c'); fg.addColorStop(0.5, '#0e1637'); fg.addColorStop(1, '#080b1e');
+  fillPoly2D(ctx, [pp(-HW, 0, mzz0), pp(HW, 0, mzz0), pp(HW, 0, mzz1), pp(-HW, 0, mzz1)], fg);
+  fillPoly2D(ctx, [pp(-HW, 0, mz1), pp(lx1, 0, mz1), pp(lx1, 0, fz1), pp(-HW, 0, fz1)], '#0c1330');
+  // 타일 그리드 (바닥 두 영역 클립)
+  ctx.save();
+  ctx.beginPath();
+  let p1 = pp(-HW, 0, mzz0); ctx.moveTo(p1.x, p1.y);
+  let p2 = pp(HW, 0, mzz0); ctx.lineTo(p2.x, p2.y);
+  let p3 = pp(HW, 0, mzz1); ctx.lineTo(p3.x, p3.y);
+  let p4 = pp(-HW, 0, mzz1); ctx.lineTo(p4.x, p4.y);
+  ctx.closePath();
+  p1 = pp(-HW, 0, mz1); ctx.moveTo(p1.x, p1.y);
+  p2 = pp(lx1, 0, mz1); ctx.lineTo(p2.x, p2.y);
+  p3 = pp(lx1, 0, fz1); ctx.lineTo(p3.x, p3.y);
+  p4 = pp(-HW, 0, fz1); ctx.lineTo(p4.x, p4.y);
+  ctx.closePath();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(78,124,222,0.20)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = -5.4; x <= 6.21; x += 0.9) { const a = pp(x, 0, fz0), b = pp(x, 0, fz1); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+  for (let z = -9.9; z <= 10.9; z += 0.9) { const a = pp(-HW, 0, z), b = pp(HW, 0, z); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+  ctx.stroke();
+  ctx.restore();
+  // 행 뒤 통로 네온 가이드
+  AISLES.forEach(function (a, r) {
+    const zl = (a.z0 + a.z1) / 2;
+    const x0 = a.full ? -5.62 : -0.38, x1 = 5.62;
+    glowLine2D(ctx, x0, 0.02, zl, x1, 0.02, zl, r % 2 ? 'rgba(53,231,255,0.34)' : 'rgba(255,62,165,0.34)', 1.8, 5);
+  });
+  // v5.1: 세로 통로 3곳(A↔B · B↔C · C↔D) — 넓게 뚫린 통로 경계 가이드
+  L.colAisles.forEach(function (ca, ci) {
+    const col = ci === 1 ? 'rgba(255,62,165,0.42)' : 'rgba(61,255,162,0.42)';
+    glowLine2D(ctx, ca.x0, 0.02, ca.z0, ca.x0, 0.02, ca.z1, 'rgba(53,231,255,0.34)', 1.8, 5);
+    glowLine2D(ctx, ca.x1, 0.02, ca.z0, ca.x1, 0.02, ca.z1, 'rgba(53,231,255,0.34)', 1.8, 5);
+    glowLine2D(ctx, ca.x0 + 0.12, 0.02, ca.z0 + 0.1, ca.x1 - 0.12, 0.02, ca.z0 + 0.1, col, 2.6, 6);
+  });
+  // 입구 매트
+  fillPoly2D(ctx, [pp(L.door.x0 + 0.12, 0, L.doorZ - 0.86), pp(L.door.x1 - 0.12, 0, L.doorZ - 0.86), pp(L.door.x1 - 0.12, 0, L.doorZ - 0.24), pp(L.door.x0 + 0.12, 0, L.doorZ - 0.24)], '#33265a');
+  fillPoly2D(ctx, [pp(L.door.x0 + 0.26, 0, L.doorZ - 0.78), pp(L.door.x1 - 0.26, 0, L.doorZ - 0.78), pp(L.door.x1 - 0.26, 0, L.doorZ - 0.32), pp(L.door.x0 + 0.26, 0, L.doorZ - 0.32)], '#4d37a0');
+
+  // 2) 뒷벽 (도면 위쪽 벽)
+  const wt = 3.3, wz = L.backZ;
+  const wg = ctx.createLinearGradient(0, pp(0, wt, wz).y, 0, pp(0, 0, wz).y);
+  wg.addColorStop(0, '#1a1344'); wg.addColorStop(1, '#0c0920');
+  fillPoly2D(ctx, [pp(-HW - 0.12, 0, wz), pp(HW + 0.12, 0, wz), pp(HW + 0.12, wt, wz), pp(-HW - 0.12, wt, wz)], wg);
+  ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let y = 0.4; y < wt; y += 0.4) { const a = pp(-HW + 0.2, y, wz + 0.14), b = pp(HW - 0.2, y, wz + 0.14); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+  ctx.stroke(); ctx.restore();
+  glowLine2D(ctx, -HW + 0.3, 0.16, wz + 0.14, HW - 0.3, 0.16, wz + 0.14, 'rgba(255,62,165,0.9)', 2.2, 8);
+  glowLine2D(ctx, -HW + 0.35, 0.1, wz + 0.14, -HW + 0.35, 2.8, wz + 0.14, 'rgba(53,231,255,0.75)', 2, 7);
+  glowLine2D(ctx, HW - 0.35, 0.1, wz + 0.14, HW - 0.35, 2.8, wz + 0.14, 'rgba(53,231,255,0.75)', 2, 7);
+  drawTexQuad2D(ctx, tx.backSign, -2.3, 2.3, 2.98, 2.38, wz + 0.15, 0.97);
+  drawTexQuad2D(ctx, tx.posterA, -4.025, -2.775, 1.785, 1.315, wz + 0.15, 0.95);
+  drawTexQuad2D(ctx, tx.posterB, 2.775, 4.025, 1.785, 1.315, wz + 0.15, 0.95);
+
+  // 3) 낮은 벽: 왼쪽 벽 · 오른쪽 벽 · L자 벽(가로+세로)
+  drawBox2D(ctx, -HW - 0.16, -HW + 0.06, 0, 0.8, fz0, fz1, '#191540', '#110e28', '#0e0b22');
+  glowLine2D(ctx, -HW + 0.08, 0.82, fz0, -HW + 0.08, 0.82, fz1, 'rgba(255,62,165,0.8)', 1.8, 5);
+  drawBox2D(ctx, HW - 0.06, HW + 0.16, 0, 0.8, fz0, mz1, '#191540', '#110e28', '#0e0b22');
+  glowLine2D(ctx, HW - 0.08, 0.82, fz0, HW - 0.08, 0.82, mz1, 'rgba(53,231,255,0.8)', 1.8, 5);
+  // L자 벽 가로 (z = lWallZ, x = lWallX..HW)
+  drawBox2D(ctx, L.lWallX, HW + 0.08, 0, 0.8, mz1 - 0.05, mz1 + 0.17, '#191540', '#110e28', '#0e0b22');
+  glowLine2D(ctx, L.lWallX + 0.1, 0.82, mz1 - 0.05, HW - 0.1, 0.82, mz1 - 0.05, 'rgba(53,231,255,0.85)', 2, 6);
+  // L자 벽 세로 (x = lWallX, z = lWallZ..doorZ)
+  drawBox2D(ctx, L.lWallX - 0.11, L.lWallX + 0.11, 0, 0.8, mz1, L.doorZ, '#191540', '#110e28', '#0e0b22');
+  glowLine2D(ctx, L.lWallX - 0.11, 0.82, mz1, L.lWallX - 0.11, 0.82, L.doorZ, 'rgba(53,231,255,0.8)', 2, 6);
+
+  // 4) 컴퓨터 존 24석 (뒤 줄 → 앞 줄: 왼쪽 존 1~10 · 오른쪽 존 11~24)
+  for (let id = 1; id <= SEAT_TOTAL; id++) {
+    const seat = W.seats[id - 1];
+    if (!seat) continue;
+    drawSeatDesk2D(ctx, seat);
+    drawSeatChair2D(ctx, seat);
+  }
+
+  // 5) 조리실 (v5.1: 왼쪽 조리대 4화구 · 가운데 입장 가능 구역(열린 바닥 통로) · 오른쪽 모니터 카운터 · 남쪽 출입구)
+  const K0 = L.kitchen, ST = L.stove, MC = L.monCounter, KW = L.kitchenWall;
+  // 5-1) 조리실 바닥 타일 (입장 가능 구역 = 열린 바닥!)
+  fillPoly2D(ctx, [pp(K0.x0, 0.014, K0.z0), pp(K0.x1, 0.014, K0.z0), pp(K0.x1, 0.014, K0.z1), pp(K0.x0, 0.014, K0.z1)], '#12274a');
+  ctx.save();
+  ctx.strokeStyle = 'rgba(70,140,220,0.42)'; ctx.lineWidth = 1;
+  for (let zg = K0.z0 + 0.42; zg < K0.z1; zg += 0.42) { const a = pp(K0.x0, 0.014, zg), b = pp(K0.x1, 0.014, zg); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  for (let xg = K0.x0 + 0.42; xg < K0.x1; xg += 0.42) { const a = pp(xg, 0.014, K0.z0), b = pp(xg, 0.014, K0.z1); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  ctx.restore();
+  // 입장 가능 구역 바닥 경계 네온 + 남쪽 출입구 라인 + '입장 가능 구역' 바닥 표지
+  glowLine2D(ctx, ST.x1 + 0.05, 0.03, K0.z0 + 0.1, ST.x1 + 0.05, 0.03, K0.z1 - 0.1, 'rgba(53,231,255,0.7)', 2, 6);
+  glowLine2D(ctx, MC.x0 - 0.05, 0.03, MC.z0 + 0.05, MC.x0 - 0.05, 0.03, MC.z1 - 0.05, 'rgba(53,231,255,0.7)', 2, 6);
+  glowLine2D(ctx, MC.x0, 0.03, L.entryOpen.z + 0.04, MC.x1, 0.03, L.entryOpen.z + 0.04, 'rgba(61,255,162,0.95)', 2.6, 7);
+  drawFloorTex2D(ctx, tx.passage, -5.08, -3.92, 4.875, 5.165, 0.026, 0.98);
+  // 5-2) 조리실 북쪽 낮은 벽
+  drawBox2D(ctx, KW.x0, KW.x1, 0, 0.95, KW.z0, KW.z1, '#1c2748', '#131c36', '#0c1328');
+  glowLine2D(ctx, KW.x0 + 0.05, 0.9, KW.z1 - 0.02, KW.x1 - 0.05, 0.9, KW.z1 - 0.02, 'rgba(53,231,255,0.75)', 2, 6);
+  // 5-3) 왼쪽 세로 조리대 (가스레인지 4화구)
+  drawBox2D(ctx, ST.x0, ST.x1, 0, 0.9, ST.z0, ST.z1, '#26385c', '#172542', '#0f1830');
+  drawBox2D(ctx, ST.x0 - 0.03, ST.x1 + 0.03, 0.9, 0.96, ST.z0 - 0.03, ST.z1 + 0.03, '#4d628c', '#394a6c', '#2c3b58');
+  glowLine2D(ctx, ST.x1 + 0.03, 0.8, ST.z0 + 0.15, ST.x1 + 0.03, 0.8, ST.z1 - 0.15, 'rgba(255,210,63,0.9)', 2.2, 7);
+  // 화구 + 냄비 4개
+  L.burners.forEach(function (b) {
+    const c = pp(b.x, 0.995, b.z);
+    const kk = c.k;
+    ctx.save();
+    ctx.fillStyle = '#0b0d16'; ctx.beginPath(); ctx.ellipse(c.x, c.y, 0.28 * kk, 0.16 * kk, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7f8a9f'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 0.02 * kk, 0.2 * kk, 0.12 * kk, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#aab6c8'; ctx.fillRect(c.x - 0.185 * kk, c.y - 0.17 * kk, 0.37 * kk, 0.16 * kk);
+    ctx.fillStyle = '#e6edf7'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 0.17 * kk, 0.205 * kk, 0.12 * kk, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3d4759'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 0.17 * kk, 0.16 * kk, 0.09 * kk, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  });
+  // 컵라면/냄비 스택 (조리대 위 양 끝)
+  [0xff4d5e, 0xffd23f, 0xff8a00].forEach(function (col, i) {
+    const p = pp(ST.x0 + 0.12, 1.04, 1.32 + i * 0.17);
+    ctx.save(); ctx.fillStyle = cssHex(col); ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.065 * p.k, 0.05 * p.k, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  });
+  for (let i = 0; i < 4; i++) {
+    const p = pp(ST.x0 + 0.13, 1.0 + i * 0.085, 5.74);
+    ctx.save(); ctx.fillStyle = i % 2 ? '#d9dde6' : '#f0f0f0'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.115 * p.k, 0.045 * p.k, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  // 5-4) 오른쪽 세로 모니터 카운터 (남쪽 z=4.40 아래는 출입구로 열림!)
+  drawBox2D(ctx, MC.x0, MC.x1, 0, 0.9, MC.z0, MC.z1, '#26385c', '#172542', '#0f1830');
+  drawBox2D(ctx, MC.x0 - 0.03, MC.x1 + 0.03, 0.9, 0.96, MC.z0 - 0.03, MC.z1 + 0.03, '#4d628c', '#394a6c', '#2c3b58');
+  glowLine2D(ctx, MC.x0 - 0.03, 0.8, MC.z0 + 0.12, MC.x0 - 0.03, 0.8, MC.z1 - 0.12, 'rgba(255,210,63,0.9)', 2.2, 7);
+  glowLine2D(ctx, MC.x0, 0.86, MC.z1 + 0.02, MC.x1, 0.86, MC.z1 + 0.02, 'rgba(53,231,255,0.85)', 2, 6);
+  // 완성 접시 트레이 판 (카운터 위 · 통로 쪽 가장자리)
+  const TB = L.trayBoard;
+  fillPoly2D(ctx, [pp(TB.x - 0.19, 0.997, TB.z0), pp(TB.x + 0.19, 0.997, TB.z0), pp(TB.x + 0.19, 0.997, TB.z1), pp(TB.x - 0.19, 0.997, TB.z1)], '#4a3a26');
+  // v5.2: 모니터 2대 — 화면(민원접수·주문 모니터)이 조리실 안쪽(서쪽)으로 돌아섰다!
+  //       법선 = (−0.85, 0, +0.52) → 조리대 앞 알바생·카메라 쪽(남서)을 향해 정면으로 읽힌다. (글씨 미반전)
+  const MON_RY2 = -1.02, monNx2 = Math.sin(MON_RY2), monNz2 = Math.cos(MON_RY2), monSx2 = -3.44, monSy2 = 1.50;
+  [{ z: L.monComplaintZ, img: tx.monComplaint, c: '#ff5ab8' }, { z: L.monOrderZ, img: tx.monOrder, c: '#3dffa2' }].forEach(function (md) {
+    const cz = md.z;
+    const rx2 = Math.cos(MON_RY2), rz2 = -Math.sin(MON_RY2);
+    const P = function (lx, ly, y) { return pp(monSx2 + rx2 * lx + monNx2 * ly, y, cz + rz2 * lx + monNz2 * ly); };
+    // 받침 기둥 (화면 뒤쪽 아래 → 카운터 상판)
+    fillPoly2D(ctx, [P(-0.07, -0.17, 0.99), P(0.07, -0.17, 0.99), P(0.07, -0.10, 1.32), P(-0.07, -0.10, 1.32)], '#101426');
+    // 본체(뒤판)
+    fillPoly2D(ctx, [P(-0.35, -0.03, 1.73), P(0.35, -0.03, 1.73), P(0.35, -0.03, 1.27), P(-0.35, -0.03, 1.27)], '#0c1020');
+    // 화면 (앞면); 뒷면이면 drawTexQuadRotY2D가 알아서 스킵
+    drawTexQuadRotY2D(ctx, md.img, monSx2 + monNx2 * 0.02, monSy2, cz + monNz2 * 0.02, 0.62, 0.42, MON_RY2, 1);
+    if ((_view.ex - monSx2) * monNx2 + (_view.ez - cz) * monNz2 > 0.001) {
+      strokePoly2D(ctx, [P(-0.32, 0.03, 1.72), P(0.32, 0.03, 1.72), P(0.32, 0.03, 1.28), P(-0.32, 0.03, 1.28)], md.c, 1.8);
+    }
+  });
+  // 조리실 명판 (북쪽 낮은 벽 위)
+  drawTexQuad2D(ctx, tx.plateKitchen, -5.0, -3.84, 1.75, 1.37, KW.z1 + 0.06, 0.97);
+
+  // 6) 음료 판매대 (도면: 왼쪽 벽 · 2×2 = 4칸)
+  const D = L.drinks;
+  drawBox2D(ctx, D.x0, D.x1, 0, 1.05, D.z0, D.z1, '#26395e', '#16223e', '#0e172c');
+  drawBox2D(ctx, D.x0 - 0.04, D.x1 + 0.04, 1.05, 1.12, D.z0 - 0.04, D.z1 + 0.04, '#4a6b9c', '#37527a', '#2a3f5e');
+  glowLine2D(ctx, D.x1 + 0.02, 0.86, D.z0 + 0.1, D.x1 + 0.02, 0.86, D.z1 - 0.1, 'rgba(53,231,255,0.9)', 2, 6);
+  const binDefs = [[D.x0 + 0.62, D.z0 + 0.55], [D.x0 + 0.62, D.z0 + 1.62], [D.x0 + 1.75, D.z0 + 0.55], [D.x0 + 1.75, D.z0 + 1.62]];
+  const bottleCols = ['#ff3b5c', '#35e7ff', '#ffd23f', '#3dffa2'];
+  binDefs.forEach(function (b, i) {
+    drawBox2D(ctx, b[0] - 0.42, b[0] + 0.42, 1.1, 1.22, b[1] - 0.42, b[1] + 0.42, '#1f3a6a', '#0d1830', '#0a1224');
+    for (let q = 0; q < 6; q++) {
+      const bp = pp(b[0] - 0.24 + (q % 3) * 0.24, 1.44, b[1] - 0.19 + Math.floor(q / 3) * 0.38);
+      ctx.save(); ctx.fillStyle = bottleCols[i]; ctx.beginPath(); ctx.ellipse(bp.x, bp.y, 0.06 * bp.k, 0.075 * bp.k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(bp.x, bp.y - 0.085 * bp.k, 0.026 * bp.k, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+  });
+  drawTexQuad2D(ctx, tx.signDrink, D.cx - 1.1, D.cx + 1.1, 1.93, 1.51, D.z1 + 0.02, 0.98);
+
+  // 7) 시간계산 부스 (도면: 입구 바로 오른쪽, 하단 중앙)
+  const Kk = L.kiosk;
+  drawBox2D(ctx, Kk.x0, Kk.x1, 0, 1.0, Kk.z0, Kk.z1, '#26306a', '#141a3c', '#0d122c');
+  drawBox2D(ctx, Kk.x0 - 0.04, Kk.x1 + 0.04, 1.0, 1.07, Kk.z0 - 0.04, Kk.z1 + 0.04, '#4a5aa0', '#36447e', '#28335e');
+  drawTexQuad2D(ctx, tx.kiosk, Kk.cx - 0.76, Kk.cx + 0.76, 1.63, 1.01, Kk.z0 + 0.16, 1);
+  drawTexQuad2D(ctx, tx.kioskSign, Kk.cx - 0.85, Kk.cx + 0.85, 2.09, 1.67, Kk.z0 + 0.0, 0.97);
+}
+
+function drawStaticFront2D(ctx) {
+  const D = L.door, dz = L.doorZ;
+  const tx = W.tex2d || {};
+  // 하단 낮은 유리 칸막이 (입구 오른쪽 ~ L자 벽 세로)
+  drawBox2D(ctx, D.x1, L.lWallX, 0, 0.52, dz + 0.02, dz + 0.16, '#1a1538', '#151130', '#100d26');
+  glowLine2D(ctx, D.x1 + 0.05, 0.55, dz + 0.02, L.lWallX - 0.05, 0.55, dz + 0.02, 'rgba(255,62,165,0.9)', 2.2, 7);
+  // 문틀
+  drawBox2D(ctx, D.x0 - 0.06, D.x0 + 0.04, 0, 1.4, dz - 0.07, dz + 0.07, '#93a2d0', '#7f8fc0', '#62719e');
+  drawBox2D(ctx, D.x1 - 0.04, D.x1 + 0.06, 0, 1.4, dz - 0.07, dz + 0.07, '#93a2d0', '#7f8fc0', '#62719e');
+  drawBox2D(ctx, D.x0 - 0.08, D.x1 + 0.08, 1.37, 1.47, dz - 0.08, dz + 0.08, '#93a2d0', '#7f8fc0', '#62719e');
+  // 유리 슬라이딩 도어 2짝
+  const mid = D.cx;
+  const glL = [pp(D.x0 + 0.03, 0.04, dz), pp(mid - 0.03, 0.04, dz), pp(mid - 0.03, 1.24, dz), pp(D.x0 + 0.03, 1.24, dz)];
+  const glR = [pp(mid + 0.03, 0.04, dz), pp(D.x1 - 0.03, 0.04, dz), pp(D.x1 - 0.03, 1.24, dz), pp(mid + 0.03, 1.24, dz)];
+  fillPoly2D(ctx, glL, 'rgba(127,216,255,0.20)'); strokePoly2D(ctx, glL, 'rgba(140,225,255,0.55)', 1.2);
+  fillPoly2D(ctx, glR, 'rgba(127,216,255,0.20)'); strokePoly2D(ctx, glR, 'rgba(140,225,255,0.55)', 1.2);
+  // 손잡이
+  fillPoly2D(ctx, [pp(mid - 0.24, 0.46, dz + 0.05), pp(mid - 0.16, 0.46, dz + 0.05), pp(mid - 0.16, 0.82, dz + 0.05), pp(mid - 0.24, 0.82, dz + 0.05)], '#ffd23f');
+  fillPoly2D(ctx, [pp(mid + 0.16, 0.46, dz + 0.05), pp(mid + 0.24, 0.46, dz + 0.05), pp(mid + 0.24, 0.82, dz + 0.05), pp(mid + 0.16, 0.82, dz + 0.05)], '#ffd23f');
+  drawTexQuad2D(ctx, tx.doorLabel, D.cx - 0.39, D.cx + 0.33, 1.02, 0.3, dz + 0.035, 0.62);
+  drawTexQuad2D(ctx, tx.open, D.cx - 0.525, D.cx + 0.525, 1.81, 1.5, dz - 0.04, 1);
+}
+
+function buildStatic2D() {
+  const pw = R2D.cv.width, ph = R2D.cv.height, dpr = R2D.dpr;
+  if (!R2D.staticCv) { R2D.staticCv = makeCanvas(pw, ph); R2D.sctx = R2D.staticCv.getContext('2d'); }
+  if (R2D.staticCv.width !== pw || R2D.staticCv.height !== ph) { R2D.staticCv.width = pw; R2D.staticCv.height = ph; }
+  if (!R2D.frontCv) { R2D.frontCv = makeCanvas(pw, ph); R2D.fctx = R2D.frontCv.getContext('2d'); }
+  if (R2D.frontCv.width !== pw || R2D.frontCv.height !== ph) { R2D.frontCv.width = pw; R2D.frontCv.height = ph; }
+  const ctx = R2D.sctx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, pw, ph);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawStaticBack2D(ctx);
+  const fx = R2D.fctx;
+  fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, pw, ph);
+  fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawStaticFront2D(fx);
+  R2D.staticKey = _view.key;
+}
+
+/* ---------------------------------------------------------
+   v5: Canvas2D 폴백 — 진짜 3D 투영 다면체 R6 캐릭터
+   - 캐릭터 로컬 좌표(x 오른쪽, y 위, z 앞)의 박스들을 yaw·관절 회전 → 카메라 투영(pp)으로 8꼭짓점 계산
+   - 보이는 면(법선·시선)만 골라 방향광 음영(면별 밝기)으로 채우고, 먼 박스부터 Z 정렬해 그립니다
+   - 베벨 앞판·모자 챙·안경테·헤드셋·앞치마·2단 신발·쟁반까지 3D와 같은 디테일
+   --------------------------------------------------------- */
+const _c2dColCache = {};
+function c2dRgb(col) {
+  const key = String(col);
+  if (_c2dColCache[key]) return _c2dColCache[key];
+  let r = 255, g = 255, b = 255;
+  if (typeof col === 'number') { r = (col >> 16) & 255; g = (col >> 8) & 255; b = col & 255; }
+  else if (typeof col === 'string') {
+    const s = col.trim();
+    if (s[0] === '#') { let hx = s.slice(1); if (hx.length === 3) hx = hx[0] + hx[0] + hx[1] + hx[1] + hx[2] + hx[2]; const n = parseInt(hx, 16); if (isFinite(n)) { r = (n >> 16) & 255; g = (n >> 8) & 255; b = n & 255; } }
+    else if (s.indexOf('rgb') === 0) { const mm = s.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/); if (mm) { r = +mm[1]; g = +mm[2]; b = +mm[3]; } }
+  }
+  const out = [r, g, b];
+  _c2dColCache[key] = out;
+  return out;
+}
+function c2dShade(col, lum) { const c = c2dRgb(col); return 'rgb(' + Math.round(clamp(c[0] * lum, 0, 255)) + ',' + Math.round(clamp(c[1] * lum, 0, 255)) + ',' + Math.round(clamp(c[2] * lum, 0, 255)) + ')'; }
+function c2dHex(col, f) { const c = c2dRgb(col); return 'rgb(' + Math.round(clamp(c[0] * f, 0, 255)) + ',' + Math.round(clamp(c[1] * f, 0, 255)) + ',' + Math.round(clamp(c[2] * f, 0, 255)) + ')'; }
+const BOX_FACES2D = [
+  { n: [1, 0, 0], c: [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]] },
+  { n: [-1, 0, 0], c: [[-1, -1, 1], [-1, 1, 1], [-1, 1, -1], [-1, -1, -1]] },
+  { n: [0, 1, 0], c: [[-1, 1, -1], [-1, 1, 1], [1, 1, 1], [1, 1, -1]] },
+  { n: [0, -1, 0], c: [[-1, -1, 1], [-1, -1, -1], [1, -1, -1], [1, -1, 1]] },
+  { n: [0, 0, 1], c: [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]] },
+  { n: [0, 0, -1], c: [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]] }
+];
+const LIGHT2D = (function () { const x = -0.36, y = 0.82, z = 0.44; const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; })();
+function drawQuadTex2D(ctx, img, pts) { // pts: [BL, BR, TR, TL]
+  if (!img || !img.width) return;
+  const tl = pts[3], tr = pts[2], bl = pts[0];
+  const iw = img.width, ih = img.height;
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.closePath(); ctx.clip();
+  ctx.transform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+// v5.1: 2D 폴백 캐릭터 둥글기 헬퍼 — 면을 살짝 안쪽으로 줄이고 모서리를 둥근 곡선으로 그려 종이박스 느낌 제거
+function shrinkPoly2D(pts, d) {
+  let cx = 0, cy = 0;
+  for (let i = 0; i < pts.length; i++) { cx += pts[i].x; cy += pts[i].y; }
+  cx /= pts.length; cy /= pts.length;
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const dx = cx - pts[i].x, dy = cy - pts[i].y, L = Math.hypot(dx, dy) || 1;
+    const k = Math.min(0.4, d / L);
+    out.push({ x: pts[i].x + dx * k, y: pts[i].y + dy * k });
+  }
+  return out;
+}
+function roundPolyPath2D(ctx, pts, rad) {
+  const n = pts.length;
+  ctx.beginPath();
+  if (n < 3 || !(rad > 0.3)) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath(); return;
+  }
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i + n - 1) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+    const v1x = p0.x - p1.x, v1y = p0.y - p1.y, l1 = Math.hypot(v1x, v1y) || 1;
+    const v2x = p2.x - p1.x, v2y = p2.y - p1.y, l2 = Math.hypot(v2x, v2y) || 1;
+    const r1 = Math.min(rad, l1 * 0.42), r2 = Math.min(rad, l2 * 0.42);
+    const ax = p1.x + v1x / l1 * r1, ay = p1.y + v1y / l1 * r1;
+    const bx = p1.x + v2x / l2 * r2, by = p1.y + v2y / l2 * r2;
+    if (i === 0) ctx.moveTo(ax, ay); else ctx.lineTo(ax, ay);
+    ctx.quadraticCurveTo(p1.x, p1.y, bx, by);
+  }
+  ctx.closePath();
+}
+function fillRoundPoly2D(ctx, pts, rad, fill) { roundPolyPath2D(ctx, pts, rad); ctx.fillStyle = fill; ctx.fill(); }
+function drawQuadTexPath2D(ctx, img, pts, clipPts, rad) { // 텍스처는 원래 쿼드에 맞춰 매핑하되 둥근 안쪽 면으로 클립
+  if (!img || !img.width) return;
+  const tl = pts[3], tr = pts[2], bl = pts[0];
+  const iw = img.width, ih = img.height;
+  ctx.save();
+  roundPolyPath2D(ctx, clipPts, rad); ctx.clip();
+  ctx.transform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+function drawChar2D(ctx, c, t) {
+  const grp = c.group;
+  const gp = grp.position;
+  const base = pp(gp.x, 0, gp.z);
+  if (base.d < 1) return;
+  const kk = base.k;
+  const refs = c.refs || {};
+  const look = c.look || MAEUL;
+  const skin = look.skin || MAEUL.skin;
+  const shirt = look.shirtHex || MAEUL.shirtHex;
+  const pants = look.pantsHex || MAEUL.pantsHex;
+  const yaw = (grp.rotation && grp.rotation.y) || 0;
+  const cs = Math.cos(yaw), sn = Math.sin(yaw);
+  const wx0 = gp.x, wy0 = gp.y || 0, wz0 = gp.z;
+  const rotX = function (r) { return (r && r.rotation) ? r.rotation.x : 0; };
+  const rotZ = function (r) { return (r && r.rotation) ? r.rotation.z : 0; };
+  const legL = rotX(refs.legL), legR = rotX(refs.legR), armL = rotX(refs.armL), armR = rotX(refs.armR);
+  const armLz = rotZ(refs.armL), armRz = rotZ(refs.armR);
+  const headRx = rotX(refs.headGrp);
+  function toWorld(x, y, z) { return { x: wx0 + x * cs + z * sn, y: wy0 + y, z: wz0 - x * sn + z * cs }; }
+  const boxes = [];
+  function B(w, h, d, cx, cy, cz, color, o) {
+    o = o || {};
+    boxes.push({ w: w, h: h, d: d, cx: cx, cy: cy, cz: cz, color: color, px: o.px || 0, py: o.py || 0, pz: o.pz || 0, rx: o.rx || 0, rz: o.rz || 0, tex: o.tex || null, badge: o.badge || null, emis: o.emis || 0 });
+  }
+  // ---- 접촉 그림자 ----
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.beginPath(); ctx.ellipse(base.x, base.y, 0.46 * kk, 0.17 * kk, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  // ---- R6 치수 (3D buildChar와 동일 · v5.3 정통 로블록스 R6 기본 바디) ----
+  const legPivotY = 0.58, legX = 0.145;                // 다리 1×2×1 — 골반 바로 아래 딱 붙음
+  const torsoBottom = 0.58, torsoTop = 1.16, torsoD = 0.29;   // 몸통 2×2×1
+  const armPivotY = torsoTop, armX = 0.435;            // 팔 1×2×1 — 어깨 옆면에 정확히 맞닿음(틈 0)
+  const HEAD = 0.38, headBase = torsoTop - 0.005, hcy = headBase + HEAD / 2;
+  const HO = { px: 0, py: headBase, pz: 0, rx: headRx };
+
+  // 다리 (직사각형 1개씩 · 신발/밑창 없음)
+  [-1, 1].forEach(function (sx) {
+    const lx = sx * legX, rx = sx < 0 ? legL : legR;
+    B(0.29, 0.58, 0.29, lx, legPivotY - 0.29, 0, pants, { px: lx, py: legPivotY, pz: 0, rx: rx });
+  });
+  // 몸통 (직사각형 1개 · 칼라/벨트/장식 없음)
+  B(0.58, 0.58, 0.29, 0, torsoBottom + 0.29, 0, shirt);
+  // 팔 (직사각형 1개씩 · 커프스/손 블록 없음 — 어깨에서 묵직하게 흔들림)
+  [-1, 1].forEach(function (sx) {
+    const ax = sx * armX, rx = sx < 0 ? armL : armR, rz = sx < 0 ? armLz : armRz;
+    B(0.29, 0.58, 0.29, ax, armPivotY - 0.29, 0, shirt, { px: ax, py: armPivotY, pz: 0, rx: rx, rz: rz });
+  });
+  // 머리 (소프트 큐브 + 손그림 얼굴 텍스처를 +z 면에 · 어깨선에 틈 없이 바로 얹힘)
+  B(HEAD, HEAD, HEAD, 0, hcy, 0, skin, { px: 0, py: headBase, pz: 0, rx: headRx, tex: refs.face && refs.face.canvas });
+  // 머리카락
+  const hs = look.hairStyle || 'bald';
+  if (hs !== 'bald') {
+    const hair = look.hairHex || MAEUL.hairHex;
+    B(HEAD + 0.035, 0.1, HEAD + 0.035, 0, hcy + HEAD / 2 - 0.035, 0, hair, HO);
+    B(HEAD + 0.035, hs === 'bob' ? 0.31 : 0.19, 0.08, 0, hcy + 0.02, -HEAD / 2, hair, HO);
+    const sideH = hs === 'short' ? 0.13 : hs === 'bowl' ? 0.22 : hs === 'wave' ? 0.17 : 0.3;
+    B(0.075, sideH, HEAD * 0.72, -HEAD / 2, hcy + HEAD / 2 - sideH / 2 - 0.01, -0.02, hair, HO);
+    B(0.075, sideH, HEAD * 0.72, HEAD / 2, hcy + HEAD / 2 - sideH / 2 - 0.01, -0.02, hair, HO);
+    B(HEAD - 0.03, hs === 'bowl' ? 0.1 : 0.065, 0.06, 0, hcy + HEAD / 2 - (hs === 'bowl' ? 0.075 : 0.055), HEAD / 2 - 0.012, hair, HO);
+    if (hs === 'wave') for (let i = 0; i < 3; i++) B(0.12, 0.095, 0.09, -0.11 + i * 0.11, hcy + HEAD / 2 - 0.09, HEAD / 2 - 0.005, hair, HO);
+  }
+  // 모자 (둥근 챙모 + 윗단추)
+  if (look.capHex) {
+    B(HEAD + 0.05, 0.15, HEAD + 0.05, 0, hcy + HEAD / 2 - 0.08, 0, look.capHex, HO);
+    B(HEAD - 0.02, 0.045, 0.27, 0, headBase + HEAD + 0.045, HEAD / 2 + 0.125, c2dHex(look.capHex, 0.76), HO);
+    B(0.09, 0.035, 0.09, 0, headBase + HEAD + 0.075, 0, c2dHex(look.capHex, 0.76), HO);
+  }
+  // 안경테 (3D 프레임)
+  if (look.glasses === 'black' || look.glasses === 'gold') {
+    const gc = look.glasses === 'gold' ? '#ffd23f' : '#15151d';
+    const GO = { px: 0, py: headBase, pz: 0, rx: headRx, emis: 0.9 };
+    const gz = HEAD / 2 + 0.018, gy = hcy + 0.02;
+    [-1, 1].forEach(function (sx) {
+      const lx = sx * 0.095;
+      B(0.135, 0.026, 0.032, lx, gy + 0.048, gz, gc, GO);
+      B(0.135, 0.026, 0.032, lx, gy - 0.048, gz, gc, GO);
+      B(0.026, 0.12, 0.032, lx - sx * 0.062, gy, gz, gc, GO);
+      B(0.026, 0.12, 0.032, lx + sx * 0.062, gy, gz, gc, GO);
+      B(0.024, 0.032, 0.34, sx * (HEAD / 2 + 0.006), gy + 0.028, 0.02, gc, GO);
+    });
+    B(0.06, 0.026, 0.032, 0, gy + 0.012, gz, gc, GO);
+  }
+  // 헤드셋 (알바·직원)
+  if (c.kind === 'alba' || c.kind === 'staff') {
+    const accN = (c.apronHex !== undefined && c.apronHex !== null) ? c.apronHex : 0x18c6d9;
+    const accCss = '#' + ('000000' + (accN >>> 0).toString(16)).slice(-6);
+    const GO = { px: 0, py: headBase, pz: 0, rx: headRx };
+    B(HEAD + 0.05, 0.06, 0.14, 0, hcy + HEAD / 2 - 0.0, -0.02, '#1a1e2c', GO);
+    [-1, 1].forEach(function (sx) {
+      B(0.075, 0.16, 0.16, sx * (HEAD / 2 + 0.028), hcy + 0.015, 0, '#1a1e2c', GO);
+      B(0.022, 0.07, 0.07, sx * (HEAD / 2 + 0.072), hcy + 0.015, 0, accCss, { px: 0, py: headBase, pz: 0, rx: headRx, emis: 0.95 });
+    });
+    B(0.2, 0.03, 0.03, 0.125, hcy - 0.09, HEAD / 2 - 0.02, '#1a1e2c', GO);
+    B(0.06, 0.06, 0.06, 0.05, hcy - 0.125, HEAD / 2 + 0.02, accCss, { px: 0, py: headBase, pz: 0, rx: headRx, emis: 0.95 });
+  }
+  // 유니폼 앞치마 + 주머니 + 명찰
+  if (c.apronHex !== undefined && c.apronHex !== null) {
+    const ap = '#' + ('000000' + (c.apronHex >>> 0).toString(16)).slice(-6);
+    const apD = c2dHex(ap, 0.7);
+    B(0.464, 0.4495, 0.042, 0, 0.8468, 0.167, ap);
+    B(0.464, 0.07, 0.05, 0, 1.0498, 0.167, apD);
+    B(0.209, 0.0986, 0.022, 0, 0.7308, 0.191, apD);
+    B(0.045, 0.24, 0.03, -0.15, torsoTop - 0.1, torsoD / 2 + 0.012, apD);
+    B(0.045, 0.24, 0.03, 0.15, torsoTop - 0.1, torsoD / 2 + 0.012, apD);
+    if (c.badge) B(0.24, 0.09, 0.012, 0, 0.9425, 0.195, '#fff3b0', { badge: c.badge });
+  }
+  // 들고 있는 서빙 쟁반 + 접시
+  if (c.carry && c.carry.item) {
+    B(0.56, 0.035, 0.4, 0, 1.26, 0.44, '#6b5233');
+    B(0.6, 0.02, 0.44, 0, 1.235, 0.44, '#3a2a18');
+  }
+
+  // ---- 박스들을 yaw·관절 회전시켜 투영 → 보이는 면만 방향광 음영으로 ----
+  const eyeX = _view.ex, eyeY = _view.ey, eyeZ = _view.ez;
+  function xf(b, lx, ly, lz) {
+    let x = b.cx + lx - b.px, y = b.cy + ly - b.py, z = b.cz + lz - b.pz;
+    if (b.rz) { const c3 = Math.cos(b.rz), s3 = Math.sin(b.rz); const x2 = x * c3 - y * s3, y2 = x * s3 + y * c3; x = x2; y = y2; }
+    if (b.rx) { const cc = Math.cos(b.rx), ss = Math.sin(b.rx); const y2 = y * cc - z * ss, z2 = y * ss + z * cc; y = y2; z = z2; }
+    return toWorld(b.px + x, b.py + y, b.pz + z);
+  }
+  function nrm(b, nx, ny, nz) {
+    let x = nx, y = ny, z = nz;
+    if (b.rz) { const c3 = Math.cos(b.rz), s3 = Math.sin(b.rz); const x2 = x * c3 - y * s3, y2 = x * s3 + y * c3; x = x2; y = y2; }
+    if (b.rx) { const cc = Math.cos(b.rx), ss = Math.sin(b.rx); const y2 = y * cc - z * ss, z2 = y * ss + z * cc; y = y2; z = z2; }
+    return [x * cs + z * sn, y, -x * sn + z * cs];
+  }
+  const items = [];
+  for (let bi = 0; bi < boxes.length; bi++) {
+    const b = boxes[bi];
+    const cw = xf(b, 0, 0, 0);
+    const cpj = pp(cw.x, cw.y, cw.z);
+    if (cpj.d < 0.35) continue;
+    const faces = [];
+    for (let fi = 0; fi < 6; fi++) {
+      const F = BOX_FACES2D[fi];
+      const n = nrm(b, F.n[0], F.n[1], F.n[2]);
+      const fc = xf(b, F.n[0] * b.w / 2, F.n[1] * b.h / 2, F.n[2] * b.d / 2);
+      if (n[0] * (eyeX - fc.x) + n[1] * (eyeY - fc.y) + n[2] * (eyeZ - fc.z) <= 0) continue;
+      const pts = [];
+      let dsum = 0;
+      for (let q = 0; q < 4; q++) {
+        const C = F.c[q];
+        const pw = xf(b, C[0] * b.w / 2, C[1] * b.h / 2, C[2] * b.d / 2);
+        const sp = pp(pw.x, pw.y, pw.z);
+        pts.push(sp); dsum += sp.d;
+      }
+      faces.push({ pts: pts, d: dsum / 4, n: n, fi: fi });
+    }
+    if (!faces.length) continue;
+    faces.sort(function (a, b2) { return b2.d - a.d; });
+    items.push({ b: b, faces: faces, d: cpj.d });
+  }
+  items.sort(function (a, b2) { return b2.d - a.d; });
+  // v5.1: 면마다 ① 어두운 베벨 림(바깥 쿼드) ② 안쪽으로 살짝 줄인 둥근 면 ③ 부드러운 하이라이트 ④ 얇고 낮은 투명도의 둥근 윤곽선
+  const rimPx = Math.max(0.8, Math.min(2.4, 0.011 * kk));   // v5.3: 과한 베벨 제거 — 정통 R6 미세 베벨
+  const radPx = Math.max(1.0, Math.min(4.6, 0.024 * kk));
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i], b = it.b;
+    for (let fi2 = 0; fi2 < it.faces.length; fi2++) {
+      const f = it.faces[fi2];
+      const ndl = Math.max(0, f.n[0] * LIGHT2D[0] + f.n[1] * LIGHT2D[1] + f.n[2] * LIGHT2D[2]);
+      let lum = 0.56 + 0.44 * ndl + (f.n[1] > 0.5 ? 0.06 : 0);
+      if (b.emis) lum = Math.max(lum, b.emis);
+      const rimLum = b.emis ? 0.88 : 0.68;
+      // ① 베벨 림 (바깥 쿼드를 부드러운 어두운 톤으로)
+      fillPoly2D(ctx, f.pts, c2dShade(b.color, lum * rimLum));
+      // ② 안쪽으로 살짝 줄인 둥근 면
+      const inner = shrinkPoly2D(f.pts, rimPx);
+      fillRoundPoly2D(ctx, inner, radPx, c2dShade(b.color, lum));
+      // ③ 윗면·앞면 부드러운 하이라이트
+      if ((f.n[1] > 0.5 || f.fi === 4) && !b.emis && !b.tex && !b.badge) {
+        const hl = shrinkPoly2D(f.pts, rimPx * 2.4);
+        ctx.save(); ctx.globalAlpha = f.n[1] > 0.5 ? 0.13 : 0.06;
+        fillRoundPoly2D(ctx, hl, radPx * 0.8, '#ffffff'); ctx.restore();
+      }
+      if (f.fi === 4 && b.tex) drawQuadTexPath2D(ctx, b.tex, f.pts, inner, radPx);
+      else if (f.fi === 4 && b.badge) drawQuadTexPath2D(ctx, b.badge, f.pts, inner, radPx);
+      // ④ 부드러운 윤곽선 (얇게 + 낮은 투명도 + round join/cap)
+      ctx.save();
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      roundPolyPath2D(ctx, inner, radPx);
+      ctx.strokeStyle = 'rgba(8,12,28,0.18)'; ctx.lineWidth = Math.max(0.75, 0.0075 * kk); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // 쟁반 위 음식 아이콘
+  if (c.carry && c.carry.item) {
+    const pw = toWorld(0, 1.33, 0.44);
+    const sp = pp(pw.x, pw.y, pw.z);
+    ctx.save();
+    ctx.font = Math.max(10, Math.round(0.3 * sp.k)) + 'px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(c.carry.item.icon || '🍽️', sp.x, sp.y);
+    ctx.restore();
+  }
+  // 직원 이름표 (청소알바 / 조리알바 / 야간매니저)
+  if (c.nameTag) {
+    const tw = toWorld(0, 1.98, 0);
+    const sp = pp(tw.x, tw.y, tw.z);
+    if (sp.d > 0.5) {
+      const fs = Math.max(9, Math.min(15, 0.24 * sp.k));
+      ctx.save();
+      ctx.font = '900 ' + fs + 'px "Jua", "Noto Sans CJK KR", sans-serif';
+      const wTxt = ctx.measureText(c.nameTag).width + fs * 0.9, hTxt = fs * 1.5;
+      rrPathOnly(ctx, sp.x - wTxt / 2, sp.y - hTxt, wTxt, hTxt, fs * 0.5);
+      ctx.fillStyle = 'rgba(8,12,28,0.9)'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = c.tagColor || '#35e7ff'; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(c.nameTag, sp.x, sp.y - hTxt / 2 + 1);
+      ctx.restore();
+    }
+  }
+}
+
+function drawDish2D(ctx, x, y, z, item, scale) {
+  const p = pp(x, y, z);
+  const k = p.k * (scale || 1);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 0.02 * k, 0.17 * k, 0.09 * k, 0, 0, Math.PI * 2); ctx.fill();
+  const cat = item ? item.cat : 'soup';
+  if (cat === 'drink') {
+    ctx.fillStyle = (item && item.can) ? colorCss(item.color) : '#e8f0f8';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y - 0.11 * k, 0.08 * k, 0.11 * k, 0, 0, Math.PI * 2); ctx.fill();
+    if (!item.can) {
+      ctx.fillStyle = colorCss(item.color);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y - 0.1 * k, 0.06 * k, 0.085 * k, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#f0f0f0'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 0.22 * k, 0.085 * k, 0.03 * k, 0, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = (cat === 'stir' || (item && item.mini === 'sotteok')) ? '#2a2118' : '#f2f2f2';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.16 * k, 0.1 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = item ? colorCss(item.color) : '#ffc94a';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y - 0.05 * k, 0.125 * k, 0.075 * k, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawChars2D(ctx, t) {
+  const list = [];
+  if (alba && alba.group && alba.group.visible !== false && alba.group.parent) {
+    list.push({ kind: 'alba', group: alba.group, refs: alba.refs, look: albaLook, carry: alba.carry, apronHex: 0x18c6d9, badge: alba.refs && alba.refs.badgeCanvas });
+  }
+  for (let i = 0; i < S.guests.length; i++) {
+    const g = S.guests[i];
+    if (g.group && g.group.parent) list.push({ kind: 'guest', group: g.group, refs: g.refs, look: (g.data && g.data.look) || MAEUL });
+  }
+  for (let i = 0; i < W.seats.length; i++) {
+    const seat = W.seats[i], c = seat.customer;
+    if (c && c.group && c.group.parent) list.push({ kind: 'seat', group: c.group, refs: c.refs, look: c.look || (c.data && c.data.look) || MAEUL, seated: seat.state !== 'entering' });
+  }
+  for (let i = 0; i < S.leavers.length; i++) {
+    const c = S.leavers[i];
+    if (c.group && c.group.parent) list.push({ kind: 'leaver', group: c.group, refs: c.refs, look: c.look || MAEUL });
+  }
+  // v5: 고용 직원 (청소알바 · 조리알바 · 야간매니저) — 유니폼 색 + 이름표
+  for (let i = 0; i < (S.staff || []).length; i++) {
+    const st = S.staff[i];
+    if (st.group && st.group.parent) list.push({ kind: 'staff', group: st.group, refs: st.refs, look: st.look, carry: st.carry, apronHex: st.def.apron, badge: st.refs && st.refs.badgeCanvas, nameTag: st.tag, tagColor: st.def.tagColor });
+  }
+  for (let i = 0; i < list.length; i++) { const gpp = list[i].group.position; list[i].p = pp(gpp.x, 0, gpp.z); }
+  list.sort(function (a, b) { return b.p.d - a.p.d; });
+  for (let i = 0; i < list.length; i++) drawChar2D(ctx, list[i], t);
+}
+
+function drawPools2D(ctx) {
+  const pools = [PuffPool, BubblePool, BitPool, SparkPool];
+  for (let pi = 0; pi < pools.length; pi++) {
+    const pl = pools[pi];
+    if (!pl || !pl.list) continue;
+    let img = null;
+    try {
+      const u = pl.pts && pl.pts.material && pl.pts.material.uniforms;
+      const m = u && u.map ? u.map.value : null;
+      img = m ? m.image : null;
+    } catch (e) { img = null; }
+    const list = pl.list;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!(p.life > 0) || !(p.alpha > 0.015)) continue;
+      const q = pp(p.x, p.y, p.z);
+      if (q.d < 0.5) continue;
+      const rad = Math.max(1, p.size * q.k * 0.5);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
+      if (img && img.width) ctx.drawImage(img, q.x - rad, q.y - rad, rad * 2, rad * 2);
+      else {
+        ctx.fillStyle = 'rgba(' + Math.round(p.r * 255) + ',' + Math.round(p.g * 255) + ',' + Math.round(p.b * 255) + ',1)';
+        ctx.beginPath(); ctx.arc(q.x, q.y, rad, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+}
+
+function draw2DDynamic(ctx, t) {
+  const seatsArr = W.seats || [];
+  for (let i = 0; i < seatsArr.length; i++) drawSeatDyn2D(ctx, seatsArr[i], t);
+  // 22:00 CUT 네온 (야간에만)
+  if (S.night && W.tex2d && W.tex2d.cut) {
+    const cp2 = W.cutPos || { x: -1.5, y: 2.5, z: L.lWallZ + 0.1 };
+    drawTexQuad2D(ctx, W.tex2d.cut, cp2.x - 1.15, cp2.x + 1.15, cp2.y + 0.22, cp2.y - 0.22, cp2.z, 0.98);
+  }
+  // 화구 불빛 + 김
+  const burners = W.burners || [];
+  for (let bi = 0; bi < burners.length; bi++) {
+    const b = burners[bi];
+    const glow = (b.glowMat && b.glowMat.opacity) || 0;
+    if (glow > 0.02) {
+      const c = pp(b.x, 0.99, b.z);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, glow);
+      const g3 = ctx.createRadialGradient(c.x, c.y, 1, c.x, c.y, 0.44 * c.k);
+      g3.addColorStop(0, '#ffd27a'); g3.addColorStop(0.45, '#ff7a1a'); g3.addColorStop(1, 'rgba(255,90,0,0)');
+      ctx.fillStyle = g3; ctx.beginPath(); ctx.arc(c.x, c.y, 0.44 * c.k, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    const sOp = (b.steam && b.steam.material) ? b.steam.material.opacity : 0;
+    if (sOp > 0.02 && b.steamPos) {
+      ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      for (let k = 0; k < b.steamCount; k++) {
+        const oy = b.steamPos[k * 3 + 1];
+        const a = sOp * (1 - oy / 1.1) * 0.85;
+        if (a <= 0.02) continue;
+        const q = pp(b.x + b.steamPos[k * 3], 1.14 + oy, b.z + b.steamPos[k * 3 + 2]);
+        ctx.globalAlpha = Math.max(0, Math.min(1, a));
+        ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(1.5, 0.11 * q.k), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+  // 트레이에 올려진 완성 접시
+  for (let i = 0; i < 3; i++) {
+    const o = S.orders.find(function (x) { return x.status === 'ready' && x.traySlot === i; });
+    if (o) { const tp = L.traySlots[i]; drawDish2D(ctx, tp.x, 1.0, tp.z, o.item, 0.9); }
+  }
+  // 캐릭터
+  drawChars2D(ctx, t);
+  // v5.3: 책상 뒤(북쪽)에 선 캐릭터는 책상에 가려지도록 — COLLIDERS 발판 기준 깊이 정렬
+  drawSeatOccluders2D(ctx, t);
+  // 조리/식사 파티클
+  drawPools2D(ctx);
+}
+
+function draw2DFrame() {
+  if (!R2D.cv || !R2D.ctx) return;
+  const ctx = R2D.ctx;
+  if (R2D.staticKey !== _view.key || !R2D.staticCv) buildStatic2D();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  if (R2D.staticCv) ctx.drawImage(R2D.staticCv, 0, 0);
+  ctx.setTransform(R2D.dpr, 0, 0, R2D.dpr, 0, 0);
+  draw2DDynamic(ctx, S.tNow || 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  if (R2D.frontCv) ctx.drawImage(R2D.frontCv, 0, 0);
+}
+
+/* ---------------------------------------------------------
+   2D 모드 탭 판정 (미니 레이캐스터 — THREE 없이도 동작)
+   --------------------------------------------------------- */
+function objWorldPos2D(o) {
+  let x = 0, y = 0, z = 0, cur = o, guard = 0;
+  while (cur && guard++ < 16) {
+    if (cur.position) { x += cur.position.x || 0; y += cur.position.y || 0; z += cur.position.z || 0; }
+    cur = cur.parent;
+  }
+  return { x: x, y: y, z: z };
+}
+function screenToFloor2D(cx, cy) {
+  const v = _view;
+  const nx = (cx / v.w) * 2 - 1;
+  const ny = -((cy / v.h) * 2 - 1);
+  const dx = v.fx + v.rx * nx * v.tanH + v.ux * ny * v.tanV;
+  const dy = v.fy + v.ry * nx * v.tanH + v.uy * ny * v.tanV;
+  const dz = v.fz + v.rz * nx * v.tanH + v.uz * ny * v.tanV;
+  if (Math.abs(dy) < 1e-6) return null;
+  const tt = -v.ey / dy;
+  if (tt <= 0) return null;
+  return { x: v.ex + dx * tt, z: v.ez + dz * tt };
+}
+function handleTap2D(cx, cy) {
+  pruneHitTargets();
+  let best = null, bestD = 1e9;
+  for (let i = 0; i < W.hitTargets.length; i++) {
+    const m = W.hitTargets[i];
+    const it = m.userData && m.userData.interact;
+    if (!it) continue;
+    let root = m, guard = 0;
+    while (root.parent && guard++ < 20) root = root.parent;
+    if (root !== scene) continue;
+    const wp = objWorldPos2D(m);
+    const g = (m.geometry && m.geometry.parameters) ? m.geometry.parameters : {};
+    const hw = (g.width || 0.72) / 2, hh = (g.height || 1.5) / 2, hd = (g.depth || 0.72) / 2;
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, dsum = 0, cnt = 0;
+    for (let sx = -1; sx <= 1; sx += 2) for (let sy = -1; sy <= 1; sy += 2) for (let sz = -1; sz <= 1; sz += 2) {
+      const p = pp(wp.x + sx * hw, wp.y + sy * hh, wp.z + sz * hd);
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      dsum += p.d; cnt++;
+    }
+    if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) {
+      const score = dsum / Math.max(1, cnt) - (it.kind === 'guest' ? 200 : 0);
+      if (score < bestD) { bestD = score; best = it; }
+    }
+  }
+  if (best) {
+    if (best.kind === 'seat') { seatTap(S.seats[best.seatId - 1]); return; }
+    if (best.kind === 'guest') {
+      const g2 = S.guests.find(function (x) { return x.id === best.guestId; });
+      if (g2) guestTap(g2);
+      return;
+    }
+    if (best.kind === 'station') { stationTap(); return; }
+    if (best.kind === 'door') { doorTap(); return; }
+    if (best.kind === 'kiosk') { kioskTap(); return; }
+    if (best.kind === 'counter' || best.kind === 'pos') { counterTap(); return; }
+  }
+  // v5.2: 빈 바닥 탭 → 아무 일도 없음! (클릭 이동·리플 완전 제거)
+}
+
+/* =========================================================
+   월드 애니메이션 & 메인 루프
+   ========================================================= */
+function animateWorld(t) {
+  // v5: 손에 든 쟁반(3D) — 들고 있는 음식에 맞춰 접시 갱신 + 쟁반 수평 유지
+  try {
+    const whoList = [alba].concat(S.staff || []);
+    for (let wi = 0; wi < whoList.length; wi++) {
+      const w = whoList[wi]; if (!w || !w.refs) continue;
+      syncTray(w);
+      if (w.refs.carryTray && w.refs.armR) w.refs.carryTray.rotation.x = -(w.refs.armR.rotation.x || 0);
+    }
+  } catch (e) {}
+  for (let i = 0; i < W.rgbMats.length; i++) {
+    const r = W.rgbMats[i];
+    const h = (t * r.speed + r.phase) % 1;
+    r.mat.emissive.setHSL(h, 1, 0.55);
+  }
+  for (let i = 0; i < W.neonMats.length; i++) {
+    const n = W.neonMats[i];
+    if (n.mat.transparent && n.mat.opacity !== undefined) {
+      const f = 0.9 + Math.sin(t * 7 + n.phase * 3) * 0.06 + Math.sin(t * 23 + n.phase) * 0.03;
+      n.mat.opacity = clamp(f, 0, 1);
+    }
+  }
+}
+
+let lastT = performance.now();
+let demoTime = 0;
+let started = false;
+
+let glRenderFails = 0;
+let frameErrShown = false;
+/* v3 워치독: WebGL 컨텍스트는 있는데 화면이 텅 비어 그리는 경우(오류 없이 빈 캔버스)를
+   몇 프레임 뒤 픽셀 샘플로 확인해 Canvas2D 폴백으로 자동 전환 */
+const glProbe = { done: false, blank: 0, lastS: -99 };
+function probeGLAfterRender() {
+  if (glProbe.done || R2D.active || !renderer) return;
+  if (S.mode !== 'playing' || S.time < 0.9) return;
+  if (S.time - glProbe.lastS < 0.4) return;
+  glProbe.lastS = S.time;
+  let blank = false;
+  try {
+    const gl = renderer.getContext();
+    if (!gl || !gl.readPixels) { glProbe.done = true; return; }
+    const w = gl.drawingBufferWidth | 0, h = gl.drawingBufferHeight | 0;
+    if (!w || !h) blank = true;
+    else {
+      if (glProbe.px === undefined) glProbe.px = new Uint8Array(4);
+      const px = glProbe.px;
+      let r0 = -1, g0 = -1, b0 = -1, diff = 0;
+      for (let gy = 1; gy <= 7; gy++) {
+        for (let gx = 1; gx <= 4; gx++) {
+          gl.readPixels(Math.floor(w * gx / 5), Math.floor(h * gy / 8), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          if (r0 < 0) { r0 = px[0]; g0 = px[1]; b0 = px[2]; }
+          else if (px[0] !== r0 || px[1] !== g0 || px[2] !== b0) diff++;
+        }
+      }
+      if (diff < 2) blank = true;
+    }
+  } catch (e) { glProbe.done = true; return; }
+  if (blank) {
+    glProbe.blank++;
+    if (glProbe.blank >= 3) { glProbe.done = true; use2D('BLANK_GL'); }
+  } else {
+    glProbe.done = true;
+  }
+}
+function frame(now) {
+  if (!started) return;
+  try { requestAnimationFrame(frame); } catch (e) {}
+  let dt = (now - lastT) / 1000;
+  lastT = now;
+  if (!(dt > 0)) dt = 0;
+  if (dt > 0.1) dt = 0.1;
+  S.tNow = now / 1000;
+  try {
+    animateWorld(S.tNow);
+
+    if (S.mode === 'playing') {
+      if (S.modal && joy.active) joyReset();   // v5.2: 모달이 열리면 조이스틱 무조건 중립 복귀
+      if (S.modal === 'id') {
+        updateIDTimer(dt);
+      } else if (S.modal === 'cook') {
+        updateCook(dt);
+      } else if (S.modal === 'repair') {
+        updateRepair(dt);   // v5.2: 직접 수리 미니게임
+      } else if (!S.modal) {
+        S.time += dt;
+        // v4: 22:00 정각 → "10시가 되었습니다" 방송 + 안 나간 손님 전수 검사
+        if (!S.tenPMDone && gameMinutesAt(S.time) >= TIME_SCALE.nightMin) triggerTenPM();
+        // 손님 입장
+        S.guestTimer -= dt;
+        if (S.guestTimer <= 0) {
+          if (S.guests.length < S.cfg.maxGuests) {
+            spawnGuest();
+            S.guestTimer = S.cfg.guestInterval * rnd(0.82, 1.18);
+          } else {
+            S.guestTimer = 1.2;
+          }
+        }
+        // 진상 발생
+        S.angryTimer -= dt;
+        if (S.angryTimer <= 0) {
+          trySpawnAngry();
+          S.angryTimer = S.cfg.angryInterval * rnd(0.85, 1.2);
+        }
+        // 알바 이동 / 행동
+        const mv = getMoveVector();
+        if (mv.mag > 0.22) manualMoveAlba(mv, dt);
+        else updateAlba(dt);
+        // v5: 민원 타이머 · 고용 직원 AI · POS UI 갱신
+        if (S.mode === 'playing') updateComplaints(dt);
+        if (S.mode === 'playing') updateStaff(dt);
+        if (S.mode === 'playing') posTick(dt);
+        // 손님/주방
+        updateGuests(dt);
+        if (S.mode === 'playing') updateLeavers(dt);
+        if (S.mode === 'playing') updateSeats(dt);
+        if (S.mode === 'playing') updateBurners(dt);
+        if (S.mode === 'playing') {
+          updateActionButton();
+          updateBubbles();
+          updateHudFrame();
+          updateCameraFollow(dt);
+        }
+        if (S.mode === 'playing' && S.time >= S.cfg.shiftLen) endShift('done');
+      }
+    } else if (S.mode === 'title') {
+      demoTime += dt;
+      updateDemo(dt);
+      updateBurners(dt);
+      updateCameraFollow(dt);
+    }
+    updateParticles(dt);
+    updateBubblePositions();
+    updateFloats(dt);
+    if (R2D.active) {
+      // v3: Canvas2D 쿼터뷰 폴백 렌더러
+      try { draw2DFrame(); }
+      catch (err) {
+        if (R2D.drawErr < 3) { R2D.drawErr++; bootErrors.push('2d:' + (err && err.message)); }
+      }
+    } else if (renderer && !renderBroken) {
+      try {
+        renderer.render(scene, camera);
+        glRenderFails = 0;
+        probeGLAfterRender();
+      } catch (err) {
+        glRenderFails++;
+        const msg = (err && err.message) ? err.message : String(err);
+        bootErrors.push('render:' + msg);
+        if (glRenderFails === 1 && renderer.shadowMap && renderer.shadowMap.enabled) {
+          // 1차 강등: 소프트 섀도 끄고 한 번 더 기회를 줌
+          try { renderer.shadowMap.enabled = false; dirLight.castShadow = false; } catch (e) {}
+          if (glFailDetail.indexOf('shadow-off') < 0) glFailDetail += ' shadow-off';
+        } else {
+          renderBroken = true;
+          use2D('RENDER_ERR: ' + String(msg).replace(/\s+/g, ' ').slice(0, 44));
+        }
+      }
+    }
+  } catch (err) {
+    if (!frameErrShown) {
+      frameErrShown = true;
+      bootErrors.push('frame:' + (err && err.message));
+      showErr('실행 오류: ' + (err && err.message ? err.message : err));
+    }
+  }
+}
+
+// 디버그/테스트용 핸들 (읽기·시나리오 검증용)
+window.__pcbang = {
+  S, W, alba, L, Sound, dayConfig, makeGuestData, randomAddress, ADDR_POOL, cam, camera, fitCamera, computeCamDists, setViewMode, updateCameraFollow, updateCamera,
+  startRun, endShift, seatTap, stationTap, trayTap, guestTap, calmTap, decideID, handleTap, findPath, walkable,
+  Cook, openCookModal, closeCookModal, abortCook, cookAct, startPour, stopPour, tapPour, evalBoilOff, beginHold, endHold, evalTiming, updateCook,
+  drawPortrait, drawHeadFront, MAEUL, MENU, MENU_BY_ID, TIME_SCALE, gameMinutesAt, fmtClockMin,
+  triggerTenPM, assignSeatCheck, decideSeatID, failSeatCheck, showCurfewBanner, spawnRipple, tapFloorPoint, doorTap, kioskTap, counterTap, albaPlan, albaCancel,
+  spawnGuest, openIDModal, closeIDModal, trySeatPassedGuests, startOrder, goTitle, trySpawnAngry, finishCook, startLeaving, updateSeats,
+  rendererOK: function () { return !!renderer && !renderBroken && !R2D.active; },
+  is2D: function () { return R2D.active; },
+  loseGL: function () { try { const gl = renderer && renderer.getContext ? renderer.getContext() : null; const ext = gl && gl.getExtension('WEBGL_lose_context'); if (ext) { ext.loseContext(); return true; } } catch (e) {} return false; },
+  blankGL: function () { try { if (renderer) { renderer.render = function () {}; glProbe.done = false; glProbe.blank = 0; glProbe.lastS = -99; return true; } } catch (e) {} return false; },
+  proj3: proj3, view: _view, R2D: R2D,
+  // ---- v5 ----
+  joy: joy, joyEnabled: function () { return joyEnabled; }, setJoyEnabled: setJoyEnabled, toggleJoySetting: toggleJoySetting, applyJoyUi: applyJoyUi, COOK_STAND_X: COOK_STAND_X, SHOP: SHOP, SHOP_BY_ID: SHOP_BY_ID, COMPLAINTS: COMPLAINTS, Wallet: Wallet, loadHired: loadHired,
+  posQueue: posQueue, openPosDrawer: openPosDrawer, closePosDrawer: closePosDrawer, posCook: posCook, posResolve: posResolve,
+  openShop: openShop, closeShop: closeShop, buyStaff: buyStaff, renderShop: renderShop,
+  issueComplaint: issueComplaint, resolveComplaint: resolveComplaint, complaintTap: complaintTap, updateComplaints: updateComplaints, updateStaff: updateStaff,
+  // ---- v5.2 ----
+  openRepairModal: openRepairModal, repClose: repClose, Rep: Rep, updateRepair: updateRepair, repSuccess: repSuccess,
+  computeContextAction: computeContextAction, seatCandidate: seatCandidate, doStartCook: doStartCook, nearStove: nearStove, nearMonitor: nearMonitor, nearTray: nearTray,
+  contextAction: function () { return ctxAction ? { kind: ctxAction.kind, ico: ctxAction.ico, lbl: ctxAction.lbl, sub: ctxAction.sub } : null; },
+  seatPosOf: seatPosOf, AISLES: AISLES, attachTray: attachTray, syncTray: syncTray, spawnStaffEntity: spawnStaffEntity,
+  // ---- v5.3: 단일 충돌 물리 엔진 + 2D 깊이 정렬 ----
+  COLLIDERS: COLLIDERS, PLAYER_R: PLAYER_R, NPC_R: NPC_R, DESK_FP: DESK_FP, CHAIR_FP: CHAIR_FP,
+  pointBlocked: pointBlocked, circleFree: circleFree, resolveCircle: resolveCircle, moveCircle: moveCircle, navWalkable: navWalkable, manualMoveAlba: manualMoveAlba,
+  joystickState: function () { return { active: joy.active, x: joy.x, y: joy.y }; },
+  posTick: posTick, updatePosUi: updatePosUi,
+  bench2d: function (n) {
+    if (!R2D.active) return 0;
+    const c0 = performance.now();
+    const nn = n || 30;
+    for (let i = 0; i < nn; i++) draw2DFrame();
+    return (performance.now() - c0) / nn;
+  },
+  diag: function () {
+    return {
+      mode: R2D.active ? '2d' : 'webgl',
+      reason: glReason,
+      three: THREE_IS_SHIM ? 'shim' : 'real',
+      glOK: glOK, renderer: !!renderer, renderBroken: renderBroken, ctxLost: ctxLostFlag,
+      detail: glFailDetail.slice(0, 240),
+      particles3d: PARTICLES_3D_OK,
+      probe: (glProbe.done ? 'done' : 'pending') + '/blank' + glProbe.blank,
+      badge: (function () { try { const el = document.getElementById('diag-badge'); return el ? el.textContent : ''; } catch (e) { return ''; } })(),
+      canvas2d: R2D.cv ? (R2D.cv.width + 'x' + R2D.cv.height) : '',
+      errors: bootErrors.slice(0, 12)
+    };
+  },
+  glOK: function () { return glOK; },
+  hasShadow: function () { return !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled); },
+  shadowInfo: function () {
+    let casters = 0;
+    try { scene.traverse(function (o) { if (o.isMesh && o.castShadow) casters++; }); } catch (e) {}
+    return { enabled: !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled), mapSize: dirLight && dirLight.shadow && dirLight.shadow.mapSize ? dirLight.shadow.mapSize.width : 0, mapBuilt: !!(dirLight && dirLight.shadow && dirLight.shadow.map), casters: casters, type: renderer && renderer.shadowMap ? renderer.shadowMap.type : 0 };
+  },
+  particleStats: function () {
+    const out = {};
+    const pools = { puff: PuffPool, bubble: BubblePool, spark: SparkPool, bit: BitPool };
+    Object.keys(pools).forEach(function (k) {
+      const p = pools[k]; let n = 0;
+      if (p) p.list.forEach(function (q) { if (q.life > 0) n++; });
+      out[k] = n;
+    });
+    return out;
+  },
+  hasParticles: function () { return !!(PuffPool && BitPool); },
+  errors: function () { return bootErrors.slice(); },
+  safeStart: safeStart
+};
+
+// 시작
+try { fitCamera(); } catch (e) { bootErrors.push('fit:' + e.message); }
+try { goTitle(); } catch (e) { bootErrors.push('title:' + e.message); showErr('초기화: ' + e.message); }
+started = true;
+lastT = performance.now();
+try { requestAnimationFrame(frame); } catch (e) {}
+
+})();
