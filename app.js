@@ -1,8 +1,12 @@
 /* =========================================================
-   PC방에서 살아남기 — v5.5.1 (오프라인 단일 번들 · 손도면 24석 매장)
+   PC방에서 살아남기 — v5.6 (오프라인 단일 번들 · 손도면 24석 매장)
+   v5.6: ⏱ 한 판 5분(현실 1분=게임 1시간 · 18:00~23:00 = 300초, 18:00~21:59 자유입장 240초 → 22:00 신분증 검사 → 22:00~22:59 야간 단속 60초 → 23:00 정산)
+         · 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈)
+         · 게스트 플레이 가능(로그인 전엔 로컬에만 저장) · 로그인 시 로컬↔클라우드 안전 병합(최고기록 MAX · 고용/해금 합집합)
+         · 정산·구매·해금·초기화 등 localStorage 변화 시 디바운스 자동 저장 · 네트워크 오류 시 조용히 로컬 유지
    v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' — 22시 이후 잼민이가 뽑히면 약 28% 확률로만 등장(나머지는 다른 성인 빌런 재추첨)
          · 검정 비니 변장(3D·2D) + 전용 대사 + '🛑 퇴실! 몰래 잼민이!' 미니게임 → 스탬프 '현장 적발! 퇴실 완료!' + 단속 보너스 +₩3,000 → 원래 자리가 아닌 입구(문)로 쪼르르 퇴장!
-         · 🕕 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 600초 · 2분=1시간 유지) · 22:00 야간 단속 방송 · 23:00 퇴근 정산 · HUD 배지 '자유입장 / 야간 단속'
+         · 🕕 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 300초 = 한 판 5분 · 현실 1분=게임 1시간) · 22:00 야간 단속 방송 · 23:00 퇴근 정산 · HUD 배지 '자유입장 / 야간 단속'
    v5.5: 🤡 신규 진상 빌런 5종 순환 등장 — 아줌마 외부 음식(🍱) · 키보드 난장판(⌨️) · 게임 데타(🎮)
          · 유해 사이트(PG 안전 모자이크 🚨) · 잼민이 뛰어 다니기(🏃 작은 R6가 통로 질주) + 각각 직접 대응 미니게임!
          · 진상 빈도 추가 하향(첫 등장 62→74초, 간격 50→62초, 동시 2명 Day6부터)
@@ -214,7 +218,11 @@ const store = {
   getStr(k, d) {
     try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; }
   },
-  set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* 저장 불가 환경 무시 */ } }
+  set(k, v) {
+    try { localStorage.setItem(k, String(v)); } catch (e) { /* 저장 불가 환경 무시 */ }
+    // v5.6: 로그인 상태라면 진행도 변화를 감지해 클라우드 자동 저장을 예약(디바운스)
+    try { if (typeof onProgressChanged === 'function') onProgressChanged(k); } catch (e) {}
+  }
 };
 const K = {
   BEST_PAY: 'pcbang_best_pay',
@@ -226,7 +234,8 @@ const K = {
   STAFF: 'pcbang_staff',          // v5: 고용한 직원 목록(쉼표 구분, 영구)
   BANNER: 'pcbang_banner',        // v5: 홍보 배너 업그레이드(0/1)
   JOY: 'pcbang_joy_enabled',      // v5.1: 조이스틱 ON/OFF 선택 (기본 ON = '1')
-  UNLOCK: 'pcbang_unlock'         // v5.5: 확장 해금한 좌석 구역(예: 'A,B,C')
+  UNLOCK: 'pcbang_unlock',        // v5.5: 확장 해금한 좌석 구역(예: 'A,B,C')
+  MODE: 'pcbang_mode'             // v5.6: 선택한 게임 모드 ('night' | 'fullday' | 'endless')
 };
 
 /* ---------------------------------------------------------
@@ -355,7 +364,14 @@ const Sound = (function () {
     posDing: function () { tone(1175, 0.13, { type: 'sine', vol: 0.26 }); tone(1568, 0.24, { type: 'sine', vol: 0.24, delay: 0.12 }); tone(2349, 0.12, { type: 'triangle', vol: 0.09, delay: 0.12 }); },
     complaint: function () { tone(1046, 0.07, { type: 'square', vol: 0.12 }); tone(784, 0.09, { type: 'square', vol: 0.12, delay: 0.08 }); tone(1046, 0.14, { type: 'square', vol: 0.13, delay: 0.18 }); },
     resolve: function () { [784, 1047, 1319, 1568].forEach(function (f, i) { tone(f, 0.12, { type: 'triangle', vol: 0.18, delay: i * 0.055 }); }); },
-    hire: function () { [659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0.18, { type: 'triangle', vol: 0.2, delay: i * 0.08 }); }); }
+    hire: function () { [659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0.18, { type: 'triangle', vol: 0.2, delay: i * 0.08 }); }); },
+    // ---- v5.6: 타임존 전환 효과음 ----
+    zone: function (toneName) {
+      if (toneName === 'morning') { [523, 659, 784].forEach(function (f, i) { tone(f, 0.2, { type: 'sine', vol: 0.15, delay: i * 0.09 }); }); }
+      else if (toneName === 'kid') { [988, 1175, 988, 1319].forEach(function (f, i) { tone(f, 0.09, { type: 'triangle', vol: 0.13, delay: i * 0.06 }); }); }
+      else if (toneName === 'adult') { [440, 330, 440, 262].forEach(function (f, i) { tone(f, 0.17, { type: 'sawtooth', vol: 0.14, delay: i * 0.12 }); }); }
+      else { [659, 880].forEach(function (f, i) { tone(f, 0.12, { type: 'triangle', vol: 0.12, delay: i * 0.08 }); }); }
+    }
   };
   // 어떤 오디오 예외도 게임 흐름을 막지 못하게 모든 메서드를 안전 래핑
   Object.keys(api).forEach(function (k) {
@@ -484,8 +500,129 @@ const MENU = [
 ];
 const MENU_BY_ID = {};
 MENU.forEach(function (m) { MENU_BY_ID[m.id] = m; });
-// v5.5.1: 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 600초) · 22:00 야간 단속 · 현실 2분 = 게임 1시간
-const TIME_SCALE = { secPerGameMin: 2, secPerGameHour: 120, startMin: 18 * 60, endMin: 23 * 60, nightMin: 22 * 60, pcRatePerHour: 1500 };
+// v5.6: 한 판 5분 — 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 300초) · 22:00 야간 단속 · 현실 1분(60초) = 게임 1시간
+//   18:00~21:59 = 240초(4분) 자유입장 · 22:00 정각 야간 단속 방송+신분증 검사 · 22:00~22:59 = 60초(1분) 야간 단속 · 23:00 정산
+const TIME_SCALE = { secPerGameMin: 1, secPerGameHour: 60, startMin: 18 * 60, endMin: 23 * 60, nightMin: 22 * 60, pcRatePerHour: 1500 };
+
+/* ---------------------------------------------------------
+   v5.6: 홈 화면 게임 모드 3종
+   - night   🌙 야간 알바(5분)  : 18:00~23:00 (5 game시간 = 300초, 1분=1시간) · 22:00 야간 단속 · 🥷 몰래 잼민이
+   - fullday ☀️ 종일 알바(15분) : 07:00~24:00 (17 game시간 = 900초) · 4단계 타임존(아침→잼민이→평범→성인 민폐)
+   - endless ♾️ 무한 모드       : 종일 알바 4타임을 멘탈(❤️3)이 0이 될 때까지 Day 1→2→3… 무한 반복 · 24:00마다 일일 정산(밤수 +1)
+   --------------------------------------------------------- */
+const GAME_MODES = {
+  night: {
+    id: 'night', icon: '🌙', name: '야간 알바', chip: '야간', badge: '5분',
+    startMin: 18 * 60, endMin: 23 * 60, nightMin: 22 * 60, shiftLen: 300,
+    scaleLabel: '1분=1시간',
+    title: '18:00~23:00 · 야간 단속 · 🥷 몰래 잼민이',
+    desc: '18:00~21:59 자유입장 → 22:00 신분증 컷 → 23:00 정산 (한 판 5분)'
+  },
+  fullday: {
+    id: 'fullday', icon: '☀️', name: '종일 알바', chip: '종일', badge: '15분',
+    startMin: 7 * 60, endMin: 24 * 60, nightMin: 22 * 60, shiftLen: 900,
+    scaleLabel: '한 판 15분=게임 17시간',
+    title: '07:00~24:00 · 🌅아침 → 🏃잼민이 → 🖥️평범 → 🚨성인 민폐',
+    desc: '🌅07~12 아침 · 🏃13~16 잼민이 · 🖥️16~21 평범 · 🚨21~24 성인 민폐 (한 판 15분)'
+  },
+  endless: {
+    id: 'endless', icon: '♾️', name: '무한 모드', chip: '무한', badge: '15분×∞',
+    startMin: 7 * 60, endMin: 24 * 60, nightMin: 22 * 60, shiftLen: 900,
+    scaleLabel: '한 판 15분=게임 17시간',
+    title: '종일 알바 4타임이 멘탈 0까지 Day 1→2→3… 무한 반복!',
+    desc: '❤️3(멘탈 유지)으로 종일 4타임 반복 · 24:00마다 일일 정산 + 🌙밤수 +1 · 멘탈 0이면 최종 정산!'
+  }
+};
+const GAME_MODE_IDS = ['night', 'fullday', 'endless'];
+function modeIdOf(id) { return GAME_MODES[id] ? id : 'night'; }
+function selectedModeId() { try { return modeIdOf(store.getStr(K.MODE, 'night')); } catch (e) { return 'night'; } }
+function selectedMode() { return GAME_MODES[selectedModeId()]; }
+function setSelectedMode(id) { id = modeIdOf(id); store.set(K.MODE, id); return GAME_MODES[id]; }
+
+/* v5.6: 종일/무한 모드 4단계 실시간 타임존 (게임 분 기준)
+   07:00~12:00 🌅 아침 타임 / 12:00~13:00 🌤 아침 마무리(점심으로 넘어가는 구간)
+   13:00~16:00 🏃 잼민이 타임 / 16:00~21:00 🖥️ 평범 타임 / 21:00~24:00 🚨 성인 민폐 타임 */
+const ZONE_SPANS = [
+  { id: 'morning', from: 7 * 60, to: 12 * 60 },
+  { id: 'morningLate', from: 12 * 60, to: 13 * 60 },
+  { id: 'kid', from: 13 * 60, to: 16 * 60 },
+  { id: 'normal', from: 16 * 60, to: 21 * 60 },
+  { id: 'adult', from: 21 * 60, to: 24 * 60 + 1 }
+];
+const ZONES = {
+  morning: {
+    id: 'morning', label: '🌅 아침 타임', tone: 'morning',
+    desc: '한산·조용한 아침 — 라면·커피 위주, 진상 적음',
+    guestGap: 1.35, angryGap: 1.4, adultW: 0.35, kidW: 0.15, noiseW: 0.4,
+    orderW: { soup: 3.2, stir: 0.6, side: 0.5, drink: 2.4, ame: 3.4, hotsix: 1.2 }
+  },
+  morningLate: {
+    id: 'morningLate', label: '🌤 아침 마무리', tone: 'morning',
+    desc: '점심으로 넘어가는 구간 — 슬슬 손님이 늘어요',
+    guestGap: 1.1, angryGap: 1.2, adultW: 0.7, kidW: 0.8, noiseW: 0.8,
+    orderW: { soup: 2.2, stir: 1.0, side: 1.1, drink: 1.8, ame: 1.8, sotteok: 1.6 }
+  },
+  kid: {
+    id: 'kid', label: '🏃 잼민이 타임', tone: 'kid',
+    desc: '하교 러시! 잼민이 질주·소음 민원·음료/소떡소떡 주문 폭주',
+    guestGap: 0.8, angryGap: 0.95, adultW: 0.25, kidW: 4.2, noiseW: 3.2,
+    orderW: { soup: 0.8, stir: 1.1, side: 2.4, sotteok: 4.6, chicken: 1.4, drink: 2.6, cola: 3.0, cider: 2.6, icetea: 2.4, ame: 0.8 }
+  },
+  normal: {
+    id: 'normal', label: '🖥️ 평범 타임', tone: 'normal',
+    desc: '균형 잡힌 피크 타임 — 주문·빌런이 고루 나와요',
+    guestGap: 1.0, angryGap: 1.0, adultW: 1.0, kidW: 1.0, noiseW: 1.0,
+    orderW: {}
+  },
+  adult: {
+    id: 'adult', label: '🚨 성인 민폐 타임', tone: 'adult',
+    desc: '성인 진상 5종 폭주 + 22:00 신분증 컷 + 🥷 몰래 잼민이!',
+    guestGap: 0.9, angryGap: 0.72, adultW: 2.6, kidW: 0.2, noiseW: 1.2,
+    orderW: { soup: 1.3, stir: 1.4, side: 1.1, drink: 1.9, hotsix: 2.6, ame: 1.4 }
+  }
+};
+function zoneAt(timeSec, cfg) {
+  cfg = cfg || S.cfg;
+  if (!cfg || !cfg.zones) return null;
+  const gm = cfg.startMin + timeSec / cfg.secPerGameMin;
+  for (let i = 0; i < cfg.zones.length; i++) { const z = cfg.zones[i]; if (gm >= z.from && gm < z.to) return ZONES[z.id] || ZONES.normal; }
+  return ZONES.normal;
+}
+function zoneNow() { return (S.cfg && S.cfg.zones) ? (zoneAt(S.time) || ZONES.normal) : null; }
+function zoneGap(k) { const z = zoneNow(); return (z && z[k]) ? z[k] : 1; }
+function villainWeightMap() {
+  const z = zoneNow();
+  const w = {};
+  VILLAIN_ORDER.forEach(function (k) {
+    if (!z) { w[k] = 1; return; }
+    w[k] = (k === 'running_kid') ? z.kidW : z.adultW;
+  });
+  return w;
+}
+function menuWeight(menu, w) {
+  if (!w) return 1;
+  if (w[menu.id] !== undefined) return w[menu.id];
+  if (w[menu.cat] !== undefined) return w[menu.cat];
+  return 1;
+}
+function pickMenuForOrder() {
+  const z = zoneNow();
+  if (!z || !z.orderW || !Object.keys(z.orderW).length) return pick(MENU);
+  let total = 0;
+  const ws = MENU.map(function (m) { const x = Math.max(0, menuWeight(m, z.orderW)); total += x; return x; });
+  let r = Math.random() * total;
+  for (let i = 0; i < MENU.length; i++) { r -= ws[i]; if (r <= 0) return MENU[i]; }
+  return pick(MENU);
+}
+function pickComplaintDef() {
+  const z = zoneNow();
+  if (!z || z.id === 'normal' || z.noiseW === 1) return pick(COMPLAINTS);
+  let total = 0;
+  const ws = COMPLAINTS.map(function (c) { const x = (c.id === 'noise') ? z.noiseW : 1; total += x; return x; });
+  let r = Math.random() * total;
+  for (let i = 0; i < COMPLAINTS.length; i++) { r -= ws[i]; if (r <= 0) return COMPLAINTS[i]; }
+  return pick(COMPLAINTS);
+}
 
 // '이마을' 시그니처 룩: 로블록스 R6 6블록 · 노란-탠 피부 · 민머리 · 검은 상의(#1C1F26) · 파란 바지(#2563C9)
 const MAEUL = {
@@ -664,47 +801,64 @@ function makeGuestData(cfg) {
   };
 }
 
-function dayConfig(day) {
-  // v5.5.1 시간 스케일: 현실 120초(2분) = PC방 1시간 · 근무 시간은 매일 18:00 ~ 23:00 (게임 5시간)
-  // 1일차 풀근무 = 600초(10분) · 22:00 야간 단속 방송 포함 · 언제든 우측 조기정산으로 마감 가능
+function dayConfig(day, modeId) {
+  // v5.6: 게임 모드별 설정
+  //  🌙 야간 알바(5분): 현실 60초(1분) = 게임 1시간 · 18:00~23:00 (게임 5시간 = 300초)
+  //      18:00~21:59 자유입장 240초(4분) → 22:00 야간 단속 방송·신분증 검사 → 22:00~22:59 야간 단속 60초(1분) → 23:00 퇴근 정산
+  //  ☀️ 종일 알바(15분): 07:00~24:00 (게임 17시간 = 900초, secPerGameMin ≈ 0.882초) · 4단계 타임존(아침→잼민이→평범→성인 민폐)
+  //  ♾️ 무한 모드: 종일 알바 4타임을 멘탈(❤️3)이 0이 될 때까지 Day 1→2→3… 무한 반복
+  // 게임 시간 기준 근무시간이 모드별로 정해져 있어 기본 시급(10,320원/h)·PC 이용료(1,500원/h)·보너스 밸런스는 모드가 달라도 동일한 공식!
+  modeId = modeIdOf(modeId || selectedModeId());
+  const M = GAME_MODES[modeId];
+  const isFull = M.id !== 'night';
+  const spanMin = M.endMin - M.startMin;                       // 야간: 300분 · 종일/무한: 1020분
+  const secPerGameMin = M.shiftLen / spanMin;                  // 야간: 1초 · 종일/무한: ≈0.882초 (1 게임분당 현실 초)
+  const secPerGameHour = M.shiftLen / (spanMin / 60);          // 야간: 60초 · 종일/무한: ≈52.94초 (1 게임시간당 현실 초)
   return {
-    startMin: TIME_SCALE.startMin,
-    endMin: TIME_SCALE.endMin,
-    nightMin: TIME_SCALE.nightMin,
-    secPerGameMin: TIME_SCALE.secPerGameMin,
+    gameMode: M.id, isFull: isFull, isEndless: M.id === 'endless',
+    startMin: M.startMin,
+    endMin: M.endMin,
+    nightMin: M.nightMin,
+    secPerGameMin: secPerGameMin,
+    secPerGameHour: secPerGameHour,
     pcRatePerHour: TIME_SCALE.pcRatePerHour,
-    shiftLen: (TIME_SCALE.endMin - TIME_SCALE.startMin) * TIME_SCALE.secPerGameMin,
-    mentalMax: Math.min(5, 3 + Math.floor((day - 1) / 2)),
-    guestInterval: Math.max(8.5, 21 - (day - 1) * 1.8),
+    shiftLen: M.shiftLen,
+    scaleLabel: isFull ? '한 판 15분=게임 17시간' : '1분=1시간',
+    zones: isFull ? ZONE_SPANS : null,
+    mentalMax: M.id === 'endless' ? 3 : Math.min(5, 3 + Math.floor((day - 1) / 2)),
+    guestInterval: Math.max(7.5, 18 - (day - 1) * 1.6),          // Day1 18초 간격 (타임존 배율은 zone.guestGap)
     // v5.3: 손님 인내심 전반 ×1.6~1.8 (음식 주문 +70% · 민원/수리 +75% · 신분증 +60%)
-    orderPatience: Math.max(40, 58 - (day - 1) * 2.2),          // v5.2: Math.max(20, 34 - (day-1)*1.6) · Day1 58초
+    orderPatience: Math.max(32, 46 - (day - 1) * 1.8),          // v5.6: 한 판 5분 템포 — Day1 46초(주문 인내심, 실제 초)
     orderWaitBefore: () => rnd(1.6, 3.6),
     orderWaitAfter: () => rnd(4.5, 9.5),
-    stayMin: 95, stayMax: 145,            // 현실 95~145초 = 게임 48~72분 (평균 120초 = 1시간)
+    stayMin: 50, stayMax: 78,             // v5.6: 현실 50~78초 = 야간 50~78분(종일 ≈57~88분) · 한 판에 좌석 3~4번 회전
     eatTime: Math.max(4.0, 5.6 - (day - 1) * 0.15),
-    // v5.5: 진상(샷건+신규 빌런 5종) 빈도 추가 하향 — v5.3보다 약 19~24% 더 느리게 · 동시 2명은 Day6부터
-    angryFirst: Math.max(50, 74 - (day - 1) * 2.6),            // v5.3: Math.max(42, 62 - (day-1)*2.4) · Day1 74초
-    angryInterval: Math.max(38, 62 - (day - 1) * 2.0),         // v5.3: Math.max(30, 50 - (day-1)*1.8) · Day1 62초
-    angryDur: Math.max(13, 19 - (day - 1) * 0.7),              // v5.3과 동일 (대응 유예 13~19초)
-    maxAngry: day >= 6 ? 2 : 1,                                // v5.3: day >= 5 ? 2 : 1
+    // v5.5: 진상(샷건+신규 빌런 5종) 빈도 — 타임존 배율(zone.angryGap)이 추가로 곱해짐
+    angryFirst: Math.max(50, 74 - (day - 1) * 2.6),            // Day1 74초
+    angryInterval: Math.max(38, 62 - (day - 1) * 2.0),         // Day1 62초
+    angryDur: Math.max(13, 19 - (day - 1) * 0.7),              // 대응 유예 13~19초
+    maxAngry: day >= 6 ? 2 : 1,
     maxGuests: 3,
-    idTime: Math.max(16, 26 - (day - 1) * 1.5),                // v5.2: Math.max(10, 16 - (day-1)*1.2) · +62.5%
-    checkTime: Math.max(28, 42 - (day - 1) * 1.5),             // v5.2: Math.max(18, 26 - (day-1)*1.2) · +61.5%
-    // v5.3: 문 앞 신분증 검사 대기 인내심(고정) — v5.2는 26초 하드코딩, 통과 후 빈자리 대기 30초
+    idTime: Math.max(16, 26 - (day - 1) * 1.5),
+    checkTime: Math.max(28, 42 - (day - 1) * 1.5),
+    // v5.3: 문 앞 신분증 검사 대기 인내심(고정) — 통과 후 빈자리 대기 30초
     guestPatience: 42,
     passedPatience: 48,
     adultRate: Math.max(0.42, 0.58 - (day - 1) * 0.03),
     minorRate: 0.3,
     // v5: 카운터 POS 민원 접수 간격 · 인내심
-    complainFirst: () => rnd(13, 24),
-    complainEvery: () => rnd(22, 40),
-    complainPatience: Math.max(28, 46 - (day - 1) * 1.6),      // v5.2: Math.max(16, 26 - (day-1)*1.1) · +77% (Day1 46초)
+    complainFirst: () => rnd(10, 18),                         // v5.6: 한 판 5분 템포
+    complainEvery: () => rnd(17, 30),
+    complainPatience: Math.max(28, 46 - (day - 1) * 1.6),      // Day1 46초
     coalesce: 1
   };
 }
-function gameMinutesAt(timeSec) { return TIME_SCALE.startMin + timeSec / TIME_SCALE.secPerGameMin; }
+function gameMinutesAt(timeSec) { const c = (typeof S !== 'undefined' && S && S.cfg) ? S.cfg : TIME_SCALE; return c.startMin + timeSec / c.secPerGameMin; }
 function fmtClockMin(min) {
-  const m = Math.floor(min) % 1440;
+  // v5.6: 종일 모드의 24:00(자정)도 '24:00' 으로 표시 (반올림)
+  const t = Math.round(min);
+  if (t === 1440) return '24:00';
+  const m = ((t % 1440) + 1440) % 1440;
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 }
 
@@ -1191,7 +1345,8 @@ window.addEventListener('resize', fitCamera);
 window.addEventListener('orientationchange', () => setTimeout(fitCamera, 120));
 
 // 조명
-scene.add(new T.HemisphereLight(0xc2d2ff, 0x3a2a66, 1.05));
+const hemiLight = new T.HemisphereLight(0xc2d2ff, 0x3a2a66, 1.05);
+scene.add(hemiLight);
 const dirLight = new T.DirectionalLight(0xfff3e4, 0.95);
 dirLight.position.set(4, 18, 10);
 scene.add(dirLight);
@@ -3736,7 +3891,7 @@ function posQueue() {
 function issueComplaint(seat) {
   const c = seat.customer;
   if (!c || c.angry || c.villain || seat.complaint) return null;
-  const def = pick(COMPLAINTS);
+  const def = pickComplaintDef();   // v5.6: 타임존별 민원 가중치 (잼민이 타임 = 소음 민원 ↑)
   const label = (typeof def.label === 'function') ? def.label() : def.label;
   const comp = {
     id: ++S.complainSeq, seatId: seat.id, type: def.id, icon: def.icon, label: label, solve: def.solve, tip: def.tip,
@@ -3989,7 +4144,9 @@ function spawnHiredStaff() {
 }
 function updateShiftScaleLabel() {
   const el = $('shift-scale');
-  if (el) el.textContent = '⏱ 2분 = 1시간 · PC 이용료 ₩' + Math.round(S.cfg.pcRatePerHour).toLocaleString('en-US') + '/h' + (S.pcBoost ? ' · 📣 +33%' : '');
+  const c = S.cfg || dayConfig(1);
+  const head = c.gameMode === 'endless' ? '⏱ ♾️ 무한 모드 · 한 바퀴 15분(게임 07:00~24:00)' : (c.isFull ? '⏱ ☀️ 종일 알바 · 한 판 15분 = 게임 17시간(07:00~24:00)' : '⏱ 1분 = 1시간 · 한 판 5분');
+  if (el) el.textContent = head + ' · PC 이용료 ₩' + Math.round(c.pcRatePerHour).toLocaleString('en-US') + '/h' + (S.pcBoost ? ' · 📣 +33%' : '');
 }
 
 /* ---------- 상점 UI (v5.5: 🧑‍💼 직원 고용 탭 + 🪑 좌석 확장 탭) ---------- */
@@ -4443,7 +4600,7 @@ function seatOrderPos(seat) { return [seat.x, 1.98, seat.z - 0.05]; }
 function startOrder(seat) {
   const c = seat.customer;
   if (!c) return;
-  const item = pick(MENU);
+  const item = pickMenuForOrder();   // v5.6: 타임존별 주문 가중치 (아침 라면·커피 / 잼민이 음료·소떡소떡 …)
   // v5: 손님이 주문하면 좌석이 아니라 '카운터 POS 주문 모니터' 대기열로 딱딱 접수!
   const order = {
     id: ++S.orderSeq, seatId: seat.id, item,
@@ -4589,7 +4746,7 @@ function seatTap(seat) {
     return;
   }
   if (seat.state === 'eating') { toast('😋 맛있게 먹는 중!', '', 900); return; }
-  if (seat.state === 'seated') { toast(c && c.willOrder ? '🎮 게임에 집중 중... 곧 주문할 거예요' : '🎮 게임에 집중 중... ' + Math.ceil((c ? c.stayT : 0) / 2) + '분 더 이용!', '', 1000); return; }
+  if (seat.state === 'seated') { toast(c && c.willOrder ? '🎮 게임에 집중 중... 곧 주문할 거예요' : '🎮 게임에 집중 중... ' + seatRemainMin(c || { stayT: 0 }) + '분 더 이용!', '', 1000); return; }
   if (seat.state === 'entering') { toast('🚶 손님이 자리로 가는 중!', '', 900); return; }
   if (seat.state === 'empty') { toast('🪑 ' + seat.id + '번 빈자리', '', 800); return; }
 }
@@ -4653,19 +4810,33 @@ function villainDefOf(v) {
 const VILLAIN_ORDER = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab', 'running_kid'];
 const ADULT_VILLAINS = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab'];
 function nextVillainKind() {
+  // v5.6: 가중치 셔플 백 — 야간 모드는 전부 1(균등), 종일/무한은 타임존 배율(성인 진상 ↑ / 잼민이 ↑)
   if (!S.villainBag || !S.villainBag.length) {
-    S.villainBag = VILLAIN_ORDER.slice();
-    for (let i = S.villainBag.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const t = S.villainBag[i]; S.villainBag[i] = S.villainBag[j]; S.villainBag[j] = t;
-    }
+    const w = villainWeightMap();
+    const items = VILLAIN_ORDER.map(function (k) {
+      const wk = Math.max(0.01, w[k] === undefined ? 1 : w[k]);
+      return { k: k, key: Math.pow(Math.random() || 1e-9, 1 / wk) };
+    });
+    items.sort(function (a, b) { return a.key - b.key; });   // 큰 key일수록 pop 먼저 = 가중치 높을수록 먼저 등장
+    S.villainBag = items.map(function (it) { return it.k; });
   }
   return S.villainBag.pop();
 }
 // v5.5.1: 시간대 분기 — 18:00~21:59 자유입장 땐 일반 잼민이 가능 · 22:00 이후 잼민이가 뽑히면 28%만 '몰래 들어온 잼민이', 나머지 72%는 다른 성인 빌런으로 재추첨!
 function pickVillainKind() {
-  const kind = nextVillainKind();
-  if (kind === 'running_kid' && gameMinutesAt(S.time) >= TIME_SCALE.nightMin) {
+  let kind;
+  if (S.cfg && S.cfg.isFull) {
+    // v5.6: 종일/무한 모드는 타임존 가중 랜덤 — 잼민이 타임은 잼민이 질주 폭주, 성인 민폐 타임은 성인 진상 5종 폭주!
+    const w = villainWeightMap();
+    let total = 0;
+    const ws = VILLAIN_ORDER.map(function (k) { const x = Math.max(0.01, w[k] === undefined ? 1 : w[k]); total += x; return x; });
+    let r = Math.random() * total;
+    kind = VILLAIN_ORDER[VILLAIN_ORDER.length - 1];
+    for (let i = 0; i < VILLAIN_ORDER.length; i++) { r -= ws[i]; if (r <= 0) { kind = VILLAIN_ORDER[i]; break; } }
+  } else {
+    kind = nextVillainKind();   // 🌙 야간 모드: 6종 균등 셔플 백(순환)
+  }
+  if (kind === 'running_kid' && gameMinutesAt(S.time) >= (S.cfg.nightMin || TIME_SCALE.nightMin)) {
     if (Math.random() < SNEAK_KID_RATE) return { kind: 'running_kid', sneak: true };
     return { kind: pick(ADULT_VILLAINS), sneak: false };
   }
@@ -5333,14 +5504,14 @@ function updateSeats(dt) {
       continue;
     }
     seat.monGlowMat.opacity = Math.max(0, seat.monGlowMat.opacity - dt * 3);
-    // 체류 시간 (현실 2분 = 게임 1시간)
+    // 체류 시간 (현실 1분 = 게임 1시간)
     c.stayT = Math.max(0, c.stayT - dt);
     if (c.check && !c.check.done) {
       c.check.t -= dt;
       if (c.check.t <= 0) failSeatCheck(seat);
     }
-    // PC 이용 수익 적립 (좌석 이용료 시간당 1,500원 = 현실 120초당 1,500원)
-    S.stats.pcRev += dt * (S.cfg.pcRatePerHour / TIME_SCALE.secPerGameHour);
+    // PC 이용 수익 적립 (좌석 이용료 게임 1시간당 1,500원 = 현실 60초당 1,500원)
+    S.stats.pcRev += dt * (S.cfg.pcRatePerHour / S.cfg.secPerGameHour);
     S.stats.seatSec = (S.stats.seatSec || 0) + dt;
     if (seat.state === 'seated') {
       c.orderWait -= dt;
@@ -6401,25 +6572,71 @@ function fmtTime(sec) {
   const m = Math.floor(sec / 60), s = sec % 60;
   return m + ':' + String(s).padStart(2, '0');
 }
+/* ---- v5.6: 4단계 타임존 배지·조명·분위기 전환 ---- */
+const ZONE_MOODS = {
+  morning: { bg: 0x1a1320, fog: 0x241a26, hemiSky: 0xffe2b8, hemiGnd: 0x5a4034, hemiI: 1.18, dirC: 0xffd9a8, dirI: 1.02, pink: 0.42, cyan: 0.5 },
+  kid:     { bg: 0x081222, fog: 0x0a1626, hemiSky: 0xdcecff, hemiGnd: 0x3a3a78, hemiI: 1.12, dirC: 0xffffff, dirI: 1.0, pink: 0.72, cyan: 0.82 },
+  normal:  { bg: 0x05060f, fog: 0x05060f, hemiSky: 0xc2d2ff, hemiGnd: 0x3a2a66, hemiI: 1.05, dirC: 0xfff3e4, dirI: 0.95, pink: 0.6, cyan: 0.6 },
+  adult:   { bg: 0x160410, fog: 0x1a050f, hemiSky: 0xff9ab8, hemiGnd: 0x4a1030, hemiI: 0.98, dirC: 0xffc8d8, dirI: 0.88, pink: 1.05, cyan: 0.42 }
+};
+function zoneToneOf(z) { return z ? (z.tone || 'normal') : 'normal'; }
+function applyZoneMood(z) {
+  const tone = zoneToneOf(z);
+  const m = ZONE_MOODS[tone] || ZONE_MOODS.normal;
+  try { if (document.body) document.body.setAttribute('data-zone', tone); const st = $('stage'); if (st) st.setAttribute('data-zone', tone); } catch (e) {}
+  try {
+    if (scene && scene.background && scene.background.setHex) scene.background.setHex(m.bg);
+    if (scene && scene.fog && scene.fog.color && scene.fog.color.setHex) scene.fog.color.setHex(m.fog);
+    if (renderer && renderer.setClearColor) renderer.setClearColor(m.bg, 1);
+    if (hemiLight) { hemiLight.color.setHex(m.hemiSky); if (hemiLight.groundColor && hemiLight.groundColor.setHex) hemiLight.groundColor.setHex(m.hemiGnd); hemiLight.intensity = m.hemiI; }
+    if (dirLight) { dirLight.color.setHex(m.dirC); dirLight.intensity = m.dirI; }
+    if (pinkFill) pinkFill.intensity = m.pink;
+    if (cyanFill) cyanFill.intensity = m.cyan;
+  } catch (e) {}
+}
+function resetZoneMood() { applyZoneMood(null); }
+function applyZone(z, silent) {
+  if (!z) return;
+  S.zone = z.id;
+  const el = $('hud-phase');
+  if (el) { el.textContent = z.label; el.className = 'phase-tag zone-' + z.id; }
+  lastPhaseTxt = z.label;
+  applyZoneMood(z);
+  if (!silent) {
+    try { Sound.zone(z.tone); } catch (e) {}
+    try { toast(z.label + ' 시작! ' + z.desc, z.tone === 'adult' ? 'bad' : (z.tone === 'normal' ? '' : 'gold'), 2400); } catch (e) {}
+    try { flash(z.tone === 'adult' ? 'red' : (z.tone === 'kid' ? 'gold' : 'green'), 0.3); } catch (e) {}
+  }
+}
 function updateHudFrame() {
   const remain = Math.max(0, S.cfg.shiftLen - S.time);
   const tt = fmtTime(remain);
   if (tt !== lastTimeTxt) { lastTimeTxt = tt; $('hud-time').textContent = tt; }
   $('shift-fill').style.width = (clamp(remain / S.cfg.shiftLen, 0, 1) * 100).toFixed(1) + '%';
-  // v5.5.1: 현실 2분 = 게임 1시간 · 18:00 출근 → 22:00 야간 단속
+  // v5.6: 모드별 HUD — 🌙 야간(자유입장/야간 단속) · ☀️ 종일/♾️ 무한(4단계 타임존 배지 + 조명 전환)
   const gmin = gameMinutesAt(S.time);
   const ck = fmtClockMin(gmin);
   if (ck !== lastClock) { lastClock = ck; const el = $('hud-clock'); if (el) el.textContent = ck; }
+  if (S.cfg.isFull) {
+    const z = zoneAt(S.time) || ZONES.normal;
+    if (z.id !== S.zone) applyZone(z, S.time < 0.25);   // 출근 직후 첫 세팅은 조용히, 이후 전환은 토스트+효과음+조명!
+    const night = gmin >= S.cfg.nightMin;
+    if (night !== lastClockNight) {
+      lastClockNight = night;
+      const el = $('hud-clock'); if (el) el.classList.toggle('night', night);
+    }
+    return;
+  }
   const night = gmin >= TIME_SCALE.nightMin;
   if (night !== lastClockNight) {
     lastClockNight = night;
     const el = $('hud-clock'); if (el) el.classList.toggle('night', night);
   }
   const ptxt = night ? '야간 단속' : '자유입장';
-  if (ptxt !== lastPhaseTxt) {
+  if (ptxt !== lastPhaseTxt || (function () { const el = $('hud-phase'); return el && el.textContent !== ptxt; })()) {
     lastPhaseTxt = ptxt;
     const el = $('hud-phase');
-    if (el) { el.textContent = ptxt; el.classList.toggle('night', night); el.classList.toggle('free', !night); }
+    if (el) { el.textContent = ptxt; el.className = 'phase-tag ' + (night ? 'night' : 'free'); }
   }
 }
 function refreshMuteIcon() {
@@ -6434,7 +6651,7 @@ function toggleMute() {
   Sound.ui();
 }
 
-function seatRemainMin(c) { return Math.max(0, Math.ceil(c.stayT / TIME_SCALE.secPerGameMin)); }
+function seatRemainMin(c) { const sm = (S.cfg && S.cfg.secPerGameMin) || TIME_SCALE.secPerGameMin; return Math.max(0, Math.ceil(c.stayT / sm)); }
 function ringHtml(core, cls) { return '<div class="b-ring' + (cls ? ' ' + cls : '') + '"><div class="b-core">' + core + '</div></div>'; }
 
 function updateBubbles() {
@@ -6604,7 +6821,9 @@ function startRun(day) {
   day = clamp(Math.round(day), 1, 999);
   store.set(K.DAY, day);
   S.day = day;
-  S.cfg = dayConfig(day);
+  const modeId = selectedModeId();
+  S.gameMode = modeId;
+  S.cfg = dayConfig(day, modeId);
   // v5: 지갑(보유 자금) · 고용 직원 복원 (다음 날도 출근!)
   S.hired = loadHired();
   S.pcBoost = !!S.hired.banner;
@@ -6612,7 +6831,13 @@ function startRun(day) {
   S.wallet = Wallet.get(); _posWalletShown = -1;
   S.time = 0;
   S.mentalMax = S.cfg.mentalMax;
-  S.mental = S.mentalMax;
+  if (S.cfg.isEndless && S._endlessCarry && isFinite(S._endlessCarry.mental)) {
+    // ♾️ 무한 모드: 하루가 바뀌어도 멘탈(❤️)은 이어진다 — 0이 되는 순간 게임 오버!
+    S.mental = clamp(Math.round(S._endlessCarry.mental), 1, S.mentalMax);
+  } else {
+    S.mental = S.mentalMax;
+  }
+  S._endlessCarry = null;
   S.tips = 0; S.combo = 0; S.maxCombo = 0;
   S.stats = freshStats();
   S.orderSeq = 0; S.guestSeq = 0; S.custSeq = 0;
@@ -6620,10 +6845,12 @@ function startRun(day) {
   S.villainBag = []; S.kidPenetrationMax = 0;
   S.endReason = ''; S.result = null;
   S.night = false; S.tenPMDone = false; S.idContext = 'door';
+  S.zone = null;   // v5.6: 타임존 초기화 (첫 updateHudFrame에서 배지·조명 세팅)
   S.complaints = []; S.complainSeq = 0; S.posNewT = 0;
   try { closeVillainModal(false); } catch (e) {}
   try { if (vilModalEl) vilModalEl.classList.add('hidden'); } catch (e) {}
   S.mode = 'playing'; S.modal = null;
+  try { if (typeof PCBANG !== 'undefined' && PCBANG.hideOverlays) PCBANG.hideOverlays(); } catch (e) {}   // v5.6: 오버레이 정리
   Unlock.load(); applyAllSeatLocks();
   clearAllEntities();
   spawnHiredStaff();
@@ -6636,7 +6863,7 @@ function startRun(day) {
   refreshViewBtn();
   updateCamera();
   S.guestTimer = 1.1;
-  S.angryTimer = S.cfg.angryFirst;
+  S.angryTimer = S.cfg.angryFirst * zoneGap('angryGap');
   try { Cook.active = false; Cook.order = null; Cook.phase = 'idle'; Cook.hold = false; Cook.wait = null; if (cookModalEl) cookModalEl.classList.add('hidden'); } catch (e) {}
   $('title-screen').classList.add('hidden');
   $('settle-modal').classList.add('hidden');
@@ -6662,7 +6889,9 @@ function startRun(day) {
   Sound.unlock();
   Sound.doorBell();
   const gmin = gameMinutesAt(S.cfg.shiftLen);
-  toast(S.day + '일차 출근! ' + fmtClockMin(S.cfg.startMin) + ' 자유입장 → 22:00 신분증 컷 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2200);
+  if (S.cfg.isEndless) toast('♾️ 무한 모드 ' + S.day + '일차 출근! ❤️' + S.mental + '/' + S.mentalMax + ' · 24:00까지 버티면 🌙 밤수 +1 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2600);
+  else if (S.cfg.isFull) toast('☀️ 종일 알바 ' + S.day + '일차 출근! 07:00 아침 타임 → 13:00 잼민이 → 16:00 평범 → 21:00 성인 민폐 → ' + fmtClockMin(gmin) + ' 퇴근', 'gold', 2800);
+  else toast(S.day + '일차 출근! ' + fmtClockMin(S.cfg.startMin) + ' 자유입장 → 22:00 신분증 컷 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2200);
 }
 
 function enterDemoScene() {
@@ -6717,10 +6946,13 @@ function updateDemo(dt) {
 
 function goTitle() {
   try { closeVillainModal(false); } catch (e) {}
+  try { if (typeof PCBANG !== 'undefined' && PCBANG.hideOverlays) PCBANG.hideOverlays(); } catch (e) {}   // v5.6: 로그인/프로필/랭킹 오버레이 정리
   clearAllEntities();
   S.mode = 'title';
   S.modal = null;
   S.night = false;
+  S.zone = null;
+  try { resetZoneMood(); } catch (e) {}
   S.orders = []; S.guests = []; S.leavers = []; S.angries = 0;
   S.villainBag = [];
   Unlock.load(); applyAllSeatLocks();
@@ -6746,6 +6978,28 @@ function goTitle() {
   updateCamera();
   refreshTitleStats();
 }
+/* ---- v5.6: 홈 모드 선택 UI (🌙 야간 5분 / ☀️ 종일 15분 / ♾️ 무한) ---- */
+const ModeUI = {
+  ids: ['night', 'fullday', 'endless'],
+  sync: function () {
+    const id = selectedModeId();
+    const M = GAME_MODES[id];
+    this.ids.forEach(function (k) {
+      const b = $('mode-' + k);
+      if (b) { b.classList.toggle('on', k === id); b.setAttribute('aria-pressed', k === id ? 'true' : 'false'); }
+    });
+    const d = $('mode-desc');
+    if (d) d.textContent = M.icon + ' ' + M.name + ' — ' + M.title;
+  },
+  select: function (id) {
+    if (S.mode !== 'title') return;
+    if (S.modal && ['auth', 'profile', 'rank'].indexOf(S.modal) < 0) return;
+    const M = setSelectedMode(id);
+    try { Sound.unlock(); Sound.ui(); } catch (e) {}
+    this.sync();
+    try { toast(M.icon + ' ' + M.name + ' (' + M.badge + ') 선택 — ' + M.title, 'gold', 2000); } catch (e) {}
+  }
+};
 function refreshTitleStats() {
   const bestPay = store.getNum(K.BEST_PAY, 0);  const bestDay = store.getNum(K.BEST_DAY, 0);
   $('t-best-pay').textContent = fmtWon(bestPay);
@@ -6761,6 +7015,7 @@ function refreshTitleStats() {
   $('btn-reset-day').classList.toggle('hidden', S.day <= 1);
   refreshMuteIcon();
   applyJoyUi();
+  try { ModeUI.sync(); } catch (e) {}
 }
 /* ---- v5.3: 홈 메뉴 — 게임 방법 카드 · 홈 복귀 확인 ---- */
 function openGuide() {
@@ -6804,8 +7059,8 @@ function endShift(reason) {
   if (reason === 'fired') Sound.horn(); else Sound.fanfare();
   const cfg = S.cfg;
   const worked = Math.min(S.time, cfg.shiftLen);
-  // v4: 현실 120초 = 게임 1시간 → 게임 근무시간(시간 단위)
-  const gameHours = worked / TIME_SCALE.secPerGameHour;
+  // v5.6: 모드별 게임 근무시간(시간 단위) — 야간 60초=1시간 · 종일 ≈52.94초=1시간
+  const gameHours = worked / cfg.secPerGameHour;
   const base = Math.round(10320 * gameHours);
   const nightBonusVal = S.stats.nightBonus || 0;
   const tipsTotal = S.stats.tips + S.stats.comboBonus;
@@ -6843,7 +7098,7 @@ function endShift(reason) {
   const gEnd = fmtClockMin(gameMinutesAt(worked));
   let lines = '';
   lines += row('기본 시급', Math.round(worked) + '초 근무 = 게임 ' + gameHours.toFixed(2) + '시간 (' + fmtClockMin(cfg.startMin) + '~' + gEnd + ') · 시급 10,320원', fmtWon(base));
-  lines += row('좌석 이용 수익', 'PC 이용료 ₩1,500/h · 손님 이용 ' + Math.round(S.stats.seatSec / 2) + '분(게임) · 이용시간 스케일 2분=1시간', '+' + fmtWon(pcRev));
+  lines += row('좌석 이용 수익', 'PC 이용료 ₩1,500/h · 손님 이용 ' + Math.round(S.stats.seatSec / cfg.secPerGameMin) + '분(게임) · 이용시간 스케일 ' + cfg.scaleLabel, '+' + fmtWon(pcRev));
   lines += row('서빙 팁', S.stats.served + '건 · 콤보 ' + fmtWon(S.stats.comboBonus) + (S.stats.cookBonus ? ' · 조리보너스 ' + fmtWon(S.stats.cookBonus) : '') + (S.stats.extraOrders ? ' · 추가주문 ' + S.stats.extraOrders : ''), '+' + fmtWon(tipsTotal));
   lines += row('야간 신분증 보너스', '22:00 방송 후 통과 ' + S.stats.nightPass + ' · 퇴실컷 ' + S.stats.nightCut + ' · 자진퇴실 ' + (S.stats.leftEarly || 0) + (S.stats.checkMissed ? ' · 방치 ' + S.stats.checkMissed + ' (-' + fmtWon(nightPenalty) + ')' : ''), '+' + fmtWon(nightBonusVal));
   lines += row('신분증 정확도', checks ? '정확 ' + correct + '/' + checks + ' · ' + Math.round(acc * 100) + '%' + (S.stats.idWrong ? ' (오답 ' + S.stats.idWrong + ')' : '') : '검사 없음', '+' + fmtWon(idBonus));
@@ -6856,8 +7111,12 @@ function endShift(reason) {
     lines += row('직원 근무 실적', '조리알바 ' + (S.stats.staffCooks || 0) + '건 · 청소알바 청소 ' + (S.stats.staffCleaned || 0) + '·서빙 ' + (S.stats.staffServed || 0) + '건 · 매니저 검사 ' + (S.stats.mgrChecks || 0) + '건', '고용 완료');
   }
   lines += row('보유 자금(지갑)', '지난 지갑 ' + fmtWon(prevWallet) + ' + 오늘 수령액 → 상점에서 직원 고용!', '💰 ' + fmtWon(walletNow));
+  if (cfg.isEndless && reason === 'fired') {
+    lines += row('♾️ 무한 모드 최종 기록', '도달 ' + S.day + '일차에서 멘탈 0 · 이번 판 ' + fmtWon(total) + ' · 누적 지갑 ' + fmtWon(walletNow), '🌙 ' + S.day + '일차');
+  }
   $('receipt-lines').innerHTML = lines;
-  $('receipt-day').textContent = 'DAY ' + S.day + ' · 교대 ' + cfg.shiftLen + '초 = 게임 ' + fmtClockMin(cfg.startMin) + '~' + fmtClockMin(gameMinutesAt(cfg.shiftLen)) + ' (2분=1시간) · 최고 콤보 ' + S.maxCombo;
+  const modeTag = cfg.isEndless ? ('♾️ 무한 모드' + (reason === 'fired' ? ' 최종 정산' : (reason === 'done' ? ' 일일 정산' : ' 조기 정산'))) : (cfg.isFull ? '☀️ 종일 알바' : '🌙 야간 알바');
+  $('receipt-day').textContent = modeTag + ' DAY ' + S.day + ' · 교대 ' + cfg.shiftLen + '초 = 게임 ' + fmtClockMin(cfg.startMin) + '~' + fmtClockMin(gameMinutesAt(cfg.shiftLen)) + ' (' + cfg.scaleLabel + ') · 최고 콤보 ' + S.maxCombo;
   $('receipt-total').textContent = fmtWon(total);
   $('receipt-hourly').textContent = '환산 시급 ' + fmtWon(hourly) + ' / 게임 1시간 기준';
   let starsHtml = '';
@@ -6882,9 +7141,22 @@ function endShift(reason) {
     const b = document.createElement('div'); b.className = 'receipt-new'; b.textContent = '신기록!'; receipt.appendChild(b);
   }
   if (reason === 'fired') {
-    const f = document.createElement('div'); f.className = 'receipt-fired'; f.textContent = '오늘은 여기까지'; receipt.appendChild(f);
+    const f = document.createElement('div'); f.className = 'receipt-fired'; f.textContent = (cfg.isEndless ? '💀 멘탈 0 · 게임 오버' : '오늘은 여기까지'); receipt.appendChild(f);
+  }
+  // v5.6: 모드별 정산 버튼 — 무한 모드는 하루 끝마다 '다음 날 계속하기', 멘탈 0 게임 오버면 최종 정산(다음날·재도전 숨김)
+  {
+    const nb = $('btn-nextday'), rb = $('btn-retry');
+    const endless = !!cfg.isEndless;
+    const gameOver = endless && reason === 'fired';
+    if (rb) rb.classList.toggle('hidden', endless);
+    if (nb) {
+      nb.classList.toggle('hidden', gameOver);
+      nb.textContent = (endless && reason === 'done') ? '다음 날 계속하기 →' : '다음 날 출근! →';
+    }
   }
   $('settle-modal').classList.remove('hidden');
+  if (cfg.isEndless && reason === 'done') { try { toast('🎉 ' + S.day + '일차 무사 퇴근! 🌙 밤수 +1 — 다음 날도 계속!', 'gold', 2300); } catch (e) {} }
+  if (cfg.isEndless && reason === 'fired') { try { toast('💀 무한 모드 종료! ' + S.day + '일차에서 멘탈 0 — 최종 정산이 랭킹에 올라갔어요!', 'bad', 2600); } catch (e) {} }
 }
 
 /* =========================================================
@@ -8205,6 +8477,10 @@ function safeStart(e) {
   }
 }
 bindTapButton($('btn-start'), function (e) { safeStart(e); });
+// v5.6: 홈 모드 선택 칩 3종
+['night', 'fullday', 'endless'].forEach(function (mk) {
+  bindTapButton($('mode-' + mk), function () { ModeUI.select(mk); });
+});
 bindTapButton($('btn-reset-day'), function () { try { Sound.ui(); S.modal = 'reset'; const rm = $('reset-confirm'); if (rm) rm.classList.remove('hidden'); } catch (e) {} });
 bindTapButton($('rc-cancel'), function () { try { Sound.ui(); const rm = $('reset-confirm'); if (rm) rm.classList.add('hidden'); if (S.modal === 'reset') S.modal = null; } catch (e) {} });
 bindTapButton($('rc-ok'), function () {
@@ -8237,6 +8513,8 @@ bindTapButton($('btn-nextday'), function () {
   try {
     Sound.unlock();
     Sound.tap();
+    // ♾️ 무한 모드: 하루 완료 → 멘탈을 이어 가며 다음 날 계속! (그 외 모드는 멘탈 새로 시작)
+    if (S.cfg && S.cfg.isEndless && S.endReason === 'done') S._endlessCarry = { mental: S.mental };
     const next = S.day + 1;
     store.set(K.DAY, next);
     $('settle-modal').classList.add('hidden');
@@ -8244,7 +8522,11 @@ bindTapButton($('btn-nextday'), function () {
   } catch (e) {}
 });
 bindTapButton($('btn-retry'), function () {
-  try { Sound.unlock(); Sound.tap(); $('settle-modal').classList.add('hidden'); startRun(S.day); } catch (e) {}
+  try {
+    Sound.unlock(); Sound.tap();
+    if (S.cfg && S.cfg.isEndless) return;   // 무한 모드는 재도전 대신 타이틀에서 새로 시작
+    $('settle-modal').classList.add('hidden'); startRun(S.day);
+  } catch (e) {}
 });
 bindTapButton($('btn-to-title'), function () {
   try { Sound.unlock(); Sound.ui(); $('settle-modal').classList.add('hidden'); goTitle(); } catch (e) {}
@@ -9417,13 +9699,13 @@ function frame(now) {
       } else if (!S.modal) {
         S.time += dt;
         // v4: 22:00 정각 → "10시가 되었습니다" 방송 + 안 나간 손님 전수 검사
-        if (!S.tenPMDone && gameMinutesAt(S.time) >= TIME_SCALE.nightMin) triggerTenPM();
+        if (!S.tenPMDone && gameMinutesAt(S.time) >= (S.cfg.nightMin || TIME_SCALE.nightMin)) triggerTenPM();
         // 손님 입장
         S.guestTimer -= dt;
         if (S.guestTimer <= 0) {
           if (S.guests.length < S.cfg.maxGuests) {
             spawnGuest();
-            S.guestTimer = S.cfg.guestInterval * rnd(0.82, 1.18);
+            S.guestTimer = S.cfg.guestInterval * rnd(0.82, 1.18) * zoneGap('guestGap');
           } else {
             S.guestTimer = 1.2;
           }
@@ -9432,7 +9714,7 @@ function frame(now) {
         S.angryTimer -= dt;
         if (S.angryTimer <= 0) {
           trySpawnAngry();
-          S.angryTimer = S.cfg.angryInterval * rnd(0.85, 1.2);
+          S.angryTimer = S.cfg.angryInterval * rnd(0.85, 1.2) * zoneGap('angryGap');
         }
         // 알바 이동 / 행동
         const mv = getMoveVector();
@@ -9497,6 +9779,610 @@ function frame(now) {
     }
   }
 }
+
+/* =========================================================
+   v5.6: 👤 로그인(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수 · 💰 돈수
+   - API: PCBANG_API (Railway 의 쿠키 고양이 서버에 /api/pcbang/* 로 분리된 PC방 전용 API)
+   - 게스트 플레이 가능: 로그인 전에는 네트워크를 전혀 쓰지 않고 이 기기의 localStorage 에만 저장
+   - 로그인하면: 로컬 ↔ 클라우드 진행도를 안전하게 병합(최고기록 MAX · 고용/해금 합집합) → 자동 저장
+     · 🌙 밤수(best_nights) = 버틴 최고 일차 (pcbang_best_day)
+     · 💰 돈수(best_money)  = 누적 벌어들인 돈 (pcbang_total_pay)
+   - 네트워크 오류 · 오프라인(file://) · 타임아웃은 전부 조용히 무시 — 게임은 절대 멈추지 않음
+   ========================================================= */
+const PCBANG_API = 'https://web-production-6003f8bf.up.railway.app/api/pcbang';
+var PCBANG_SYNC = null;
+
+// localStorage 의 진행도 키가 바뀌면(정산·구매·해금·초기화 …) 자동으로 디바운스 저장 예약
+function onProgressChanged(key) {
+  try {
+    if (!PCBANG_SYNC) return;
+    if (key === K.BEST_DAY || key === K.TOTAL_PAY || key === K.BEST_PAY || key === K.WALLET ||
+        key === K.STAFF || key === K.BANNER || key === K.UNLOCK) PCBANG_SYNC.schedule();
+  } catch (e) {}
+}
+
+var PCBANG = (function () {
+  'use strict';
+  const AUTH_KEY = 'pcbang_auth';
+  const API_TIMEOUT = 7000;
+  const OVERLAYS = ['auth', 'profile', 'rank'];
+  let auth = null;                 // { token, username, display_name }
+  let inited = false;
+  let authMode = 'login';
+  let authBusy = false;
+  let authFromRank = false;
+  let baseModal = null;            // 오버레이(로그인/프로필/랭킹) 아래 깔린 원래 모달(예: settle)
+  let syncTimer = null;
+  let syncing = false;
+  let pendingSave = false;
+  let lastSync = { state: 'idle', at: 0, msg: '' };
+  let rank = { sort: 'nights', rows: [], total: 0, loadedAt: 0, loading: false, error: '' };
+
+  function escHtml(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtWhen(ts) {
+    if (!ts) return '';
+    try { const d = new Date(ts * 1000); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); } catch (e) { return ''; }
+  }
+  function fmtInt(n, low, high) {
+    n = Math.round(Number(n));
+    if (!isFinite(n)) n = low;
+    return Math.max(low, Math.min(high, n));
+  }
+
+  /* ---------------- 인증 저장 (localStorage['pcbang_auth']) ---------------- */
+  function readAuth() {
+    try {
+      const raw = localStorage.getItem(AUTH_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (o && typeof o.token === 'string' && o.token && typeof o.username === 'string' && o.username) {
+        return { token: o.token, username: o.username, display_name: (typeof o.display_name === 'string' && o.display_name) ? o.display_name : o.username };
+      }
+    } catch (e) {}
+    return null;
+  }
+  function writeAuth(a) {
+    auth = a || null;
+    try {
+      if (auth) localStorage.setItem(AUTH_KEY, JSON.stringify({ token: auth.token, username: auth.username, display_name: auth.display_name }));
+      else localStorage.removeItem(AUTH_KEY);
+    } catch (e) {}
+    updateAuthChip();
+  }
+  function updateAuthChip() {
+    const lbl = $('auth-chip-lbl'), chip = $('btn-auth-chip');
+    if (lbl) lbl.textContent = auth ? auth.display_name : '로그인';
+    if (chip) {
+      chip.classList.toggle('on', !!auth);
+      chip.setAttribute('aria-label', auth ? ('내 프로필 · ' + auth.display_name) : '로그인');
+      chip.setAttribute('title', auth ? ('로그인됨 · @' + auth.username) : '로그인 · 회원가입');
+    }
+  }
+
+  /* ---------------- 진행도 스냅샷 · 병합 ---------------- */
+  function localProgress() {
+    const hired = loadHired();
+    const hid = SHOP.filter(function (d) { return !!hired[d.id]; }).map(function (d) { return d.id; });
+    let unlocked = ['A', 'B', 'C', 'D'].filter(function (k) { return !!Unlock.state[k]; });
+    if (unlocked.indexOf('A') < 0) unlocked.unshift('A');
+    return {
+      best_nights: fmtInt(store.getNum(K.BEST_DAY, 0), 0, 9999),
+      best_money: fmtInt(store.getNum(K.TOTAL_PAY, 0), 0, 1000000000000),
+      wallet: fmtInt(Wallet.get(), 0, 1000000000000),
+      hired: hid,
+      unlock: unlocked.join(',')
+    };
+  }
+  // 클라우드 진행도를 로컬에 안전 병합: 최고기록은 MAX, 고용 직원·해금 구역은 합집합
+  function applyCloud(p) {
+    if (!p || typeof p !== 'object') return;
+    const nights = fmtInt(p.best_nights, 0, 9999);
+    const money = fmtInt(p.best_money, 0, 1000000000000);
+    const wallet = fmtInt(p.wallet, 0, 1000000000000);
+    if (nights > store.getNum(K.BEST_DAY, 0)) store.set(K.BEST_DAY, nights);
+    if (money > store.getNum(K.TOTAL_PAY, 0)) store.set(K.TOTAL_PAY, money);
+    if (wallet > Wallet.get()) Wallet.set(wallet);
+    // 고용 직원 합집합 (cleaner · cook · manager · banner)
+    const h = loadHired();
+    let hChanged = false;
+    (Array.isArray(p.hired) ? p.hired : []).forEach(function (id) {
+      if (typeof id === 'string' && SHOP_BY_ID[id] && !h[id]) { h[id] = true; hChanged = true; }
+    });
+    if (hChanged) saveHired(h);
+    // 해금 좌석 구역(A~D) 합집합
+    const u = Unlock.load();
+    let uChanged = false;
+    String(p.unlock === undefined || p.unlock === null ? '' : p.unlock).split(',').forEach(function (x) {
+      x = x.trim().toUpperCase();
+      if (u.hasOwnProperty(x) && !u[x]) { u[x] = true; uChanged = true; }
+    });
+    if (uChanged) { Unlock.state = u; Unlock.save(); }
+    Unlock.load();
+    try { applyAllSeatLocks(); } catch (e) {}
+    S.hired = loadHired();
+    S.pcBoost = !!S.hired.banner;
+    if (S.pcBoost && S.cfg) S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 1.33);
+    S.wallet = Wallet.get();
+    _posWalletShown = -1;
+    try {
+      if (S.mode === 'title') refreshTitleStats();
+      else if (S.mode === 'playing') updatePosUi();
+    } catch (e) {}
+    try { if (S.modal === 'profile') renderProfile(); } catch (e) {}
+  }
+
+  /* ---------------- 네트워크 (실패해도 절대 throw 하지 않음) ---------------- */
+  function api(path, opts) {
+    opts = opts || {};
+    const method = opts.method || 'GET';
+    const headers = {};
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (auth && auth.token && opts.auth !== false) headers['Authorization'] = 'Bearer ' + auth.token;
+    let ctrl = null, timer = null;
+    try {
+      if (typeof AbortController === 'function') {
+        ctrl = new AbortController();
+        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, API_TIMEOUT);
+      }
+    } catch (e) { ctrl = null; }
+    const init = { method: method, headers: headers, cache: 'no-store' };
+    if (ctrl) init.signal = ctrl.signal;
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    let pr;
+    try { pr = fetch(PCBANG_API + path, init); } catch (e) { pr = Promise.reject(e); }
+    return pr.then(function (res) {
+      if (timer) clearTimeout(timer);
+      return res.text().then(function (txt) {
+        let data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
+        data = (data && typeof data === 'object') ? data : {};
+        return { status: res.status, ok: !!(res.ok && data.ok), data: data, net: false };
+      });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      return { status: 0, ok: false, data: {}, net: true, error: (err && err.message) ? String(err.message) : 'network' };
+    });
+  }
+
+  /* ---------------- 동기화 상태 · 자동 저장 ---------------- */
+  function setSync(state, msg) {
+    lastSync = { state: state, at: Date.now(), msg: msg || '' };
+    renderProfileSync();
+  }
+  function schedule(ms) {
+    if (!auth || !auth.token) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { syncTimer = null; pushSave(); }, ms === undefined ? 700 : ms);
+  }
+  function pushSave() {
+    if (!auth || !auth.token) return Promise.resolve(null);
+    if (syncing) { pendingSave = true; return Promise.resolve(null); }
+    syncing = true;
+    setSync('syncing', '☁️ 클라우드 동기화 중…');
+    const body = localProgress();
+    return api('/save', { method: 'POST', body: body }).then(function (r) {
+      syncing = false;
+      if (r.net) {
+        setSync('err', '📴 오프라인이에요 — 기록은 이 기기에 저장돼요');
+      } else if (r.ok) {
+        const up = r.data.progress || {};
+        setSync('ok', '☁️ 클라우드 동기화 완료 · ' + fmtWhen(up.updated_at ? up.updated_at : Math.floor(Date.now() / 1000)));
+        try { applyCloud(up); } catch (e) {}
+        rank.loadedAt = 0;
+        // 랭킹 모달이 열려 있으면 방금 저장한 기록으로 목록을 새로고침
+        try { if (S.modal === 'rank') loadRank(true); } catch (e) {}
+      } else if (r.status === 401) {
+        handleBadToken();
+      } else {
+        setSync('err', (r.data && r.data.message) ? ('⚠️ ' + r.data.message) : '⚠️ 동기화 실패 — 잠시 후 다시 시도해요');
+      }
+      if (pendingSave) { pendingSave = false; schedule(60); }
+      return r;
+    });
+  }
+  function handleBadToken() {
+    const had = !!auth;
+    writeAuth(null);
+    if (had) { try { toast('👤 로그인이 만료됐어요. 다시 로그인해 주세요.', 'bad', 2200); } catch (e) {} }
+    setSync('idle', '게스트로 플레이 중 — 로그인하면 클라우드에 저장돼요');
+    try { if (S.modal === 'profile') { $('profile-modal').classList.add('hidden'); endOverlay(); } } catch (e) {}
+  }
+
+  /* ---------------- 오버레이(모달) 겹침 관리 ---------------- */
+  function beginOverlay(name) {
+    if (!S.modal || OVERLAYS.indexOf(S.modal) < 0) baseModal = S.modal || null;
+    S.modal = name;
+  }
+  function endOverlay() {
+    const b = baseModal;
+    baseModal = null;
+    S.modal = b || null;
+  }
+  function hideOverlays() {
+    ['auth-modal', 'profile-modal', 'rank-modal'].forEach(function (id) { const el = $(id); if (el) el.classList.add('hidden'); });
+    authFromRank = false;
+    baseModal = null;
+  }
+
+  /* ---------------- 👤 로그인 / 회원가입 모달 ---------------- */
+  function setAuthMsg(text, ok) {
+    const el = $('auth-msg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('ok', !!ok);
+  }
+  function setAuthTab(tab) {
+    authMode = tab === 'register' ? 'register' : 'login';
+    const tl = $('auth-tab-login'), tr = $('auth-tab-register');
+    if (tl) tl.classList.toggle('on', authMode === 'login');
+    if (tr) tr.classList.toggle('on', authMode === 'register');
+    const row = $('auth-display-row');
+    if (row) row.classList.toggle('hidden', authMode !== 'register');
+    const btn = $('auth-submit');
+    if (btn) btn.textContent = authMode === 'register' ? '회원가입하고 시작!' : '로그인';
+    const pw = $('auth-password');
+    if (pw) pw.setAttribute('autocomplete', authMode === 'register' ? 'new-password' : 'current-password');
+    setAuthMsg('');
+  }
+  function openAuth(tab, fromRank) {
+    const m = $('auth-modal');
+    if (!m) return;
+    try { Sound.unlock(); Sound.ui(); } catch (e) {}
+    beginOverlay('auth');
+    authFromRank = !!fromRank;
+    const rm = $('rank-modal'); if (rm) rm.classList.add('hidden');
+    const pm = $('profile-modal'); if (pm) pm.classList.add('hidden');
+    try { $('auth-username').value = ''; $('auth-password').value = ''; $('auth-display').value = ''; } catch (e) {}
+    setAuthTab(tab || 'login');
+    authBusy = false;
+    const btn = $('auth-submit'); if (btn) btn.disabled = false;
+    m.classList.remove('hidden');
+    try { setTimeout(function () { const u = $('auth-username'); if (u) u.focus(); }, 80); } catch (e) {}
+  }
+  function closeAuth() {
+    const m = $('auth-modal'); if (m) m.classList.add('hidden');
+    if (S.modal !== 'auth') { authFromRank = false; return; }
+    if (authFromRank) { authFromRank = false; openRank(rank.sort); }
+    else endOverlay();
+    try { Sound.ui(); } catch (e) {}
+  }
+  function submitAuth() {
+    if (authBusy) return;
+    const mode = authMode;
+    const username = String(($('auth-username') || {}).value || '').trim().toLowerCase();
+    const display = String(($('auth-display') || {}).value || '').trim().replace(/\s+/g, ' ');
+    const password = String(($('auth-password') || {}).value || '');
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) { setAuthMsg('아이디는 영문 소문자·숫자·밑줄(_) 3~20자로 만들어 주세요.'); return; }
+    if (mode === 'register') {
+      if (display.length < 2 || display.length > 16) { setAuthMsg('닉네임은 2~16자로 입력해 주세요.'); return; }
+      if (password.length < 4) { setAuthMsg('비밀번호는 4자 이상이어야 해요.'); return; }
+    } else if (!password) { setAuthMsg('비밀번호를 입력해 주세요.'); return; }
+    authBusy = true;
+    const btn = $('auth-submit'); if (btn) btn.disabled = true;
+    setAuthMsg(mode === 'register' ? '가입하는 중…' : '로그인하는 중…', true);
+    const path = mode === 'register' ? '/register' : '/login';
+    const body = mode === 'register' ? { username: username, password: password, display_name: display } : { username: username, password: password };
+    api(path, { method: 'POST', body: body, auth: false }).then(function (r) {
+      authBusy = false;
+      if (btn) btn.disabled = false;
+      if (r.net) { setAuthMsg('📴 서버에 연결하지 못했어요. 인터넷을 확인하고 다시 시도해 주세요. (게스트로는 그냥 플레이돼요!)'); return; }
+      if (r.ok && r.data.token && r.data.user) {
+        const u = r.data.user;
+        writeAuth({ token: r.data.token, username: u.username, display_name: u.display_name });
+        applyCloud(r.data.progress);
+        rank.loadedAt = 0;
+        try { Sound.fanfare(); } catch (e) {}
+        try { toast((mode === 'register' ? '🎉 회원가입 완료! ' : '👤 로그인! ') + u.display_name + '님 · ☁️ 클라우드 자동 저장 시작', 'gold', 2400); } catch (e) {}
+        const am = $('auth-modal'); if (am) am.classList.add('hidden');
+        pushSave();
+        if (authFromRank) { authFromRank = false; openRank(rank.sort); }
+        else endOverlay();
+        return;
+      }
+      const msg = (r.data && r.data.message) ? r.data.message : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      setAuthMsg('⚠️ ' + msg);
+      try { Sound.buzz(); } catch (e) {}
+    });
+  }
+
+  /* ---------------- 👤 내 프로필 · 동기화 · 로그아웃 ---------------- */
+  function renderProfileSync() {
+    const el = $('prof-sync');
+    if (!el) return;
+    el.classList.remove('ok', 'err');
+    if (!auth) {
+      el.textContent = '게스트로 플레이 중 — 로그인하면 클라우드에 저장돼요';
+      return;
+    }
+    if (lastSync.state === 'syncing') el.textContent = '☁️ 클라우드 동기화 중…';
+    else if (lastSync.state === 'ok') { el.textContent = lastSync.msg || '☁️ 클라우드 동기화 완료'; el.classList.add('ok'); }
+    else if (lastSync.state === 'err') { el.textContent = lastSync.msg || '📴 오프라인이에요 — 기록은 이 기기에 저장돼요'; el.classList.add('err'); }
+    else el.textContent = '☁️ 로그인됨 — 기록이 바뀔 때마다 자동 저장돼요';
+  }
+  function renderProfile() {
+    if (!auth) return;
+    const d = $('prof-display'), u = $('prof-username');
+    if (d) d.textContent = auth.display_name;
+    if (u) u.textContent = '@' + auth.username;
+    const lp = localProgress();
+    const n = $('prof-nights'), mo = $('prof-money'), wa = $('prof-wallet');
+    if (n) n.textContent = lp.best_nights + '밤';
+    if (mo) mo.textContent = fmtWon(lp.best_money);
+    if (wa) wa.textContent = fmtWon(lp.wallet);
+    renderProfileSync();
+  }
+  function openProfile() {
+    const m = $('profile-modal');
+    if (!m || !auth) return;
+    try { Sound.unlock(); Sound.ui(); } catch (e) {}
+    beginOverlay('profile');
+    const am = $('auth-modal'); if (am) am.classList.add('hidden');
+    const rm = $('rank-modal'); if (rm) rm.classList.add('hidden');
+    renderProfile();
+    m.classList.remove('hidden');
+    api('/me', { method: 'GET' }).then(function (r) {
+      if (S.modal !== 'profile') return;
+      if (r.net) { setSync('err', '📴 오프라인이에요 — 이 기기의 기록만 보여요'); return; }
+      if (r.status === 401) { handleBadToken(); return; }
+      if (r.ok && r.data.user) {
+        auth.username = r.data.user.username;
+        auth.display_name = r.data.user.display_name;
+        writeAuth(auth);
+        applyCloud(r.data.progress);
+        renderProfile();
+        setSync('ok', '☁️ 클라우드와 연결됨 · ' + fmtWhen((r.data.progress || {}).updated_at || Math.floor(Date.now() / 1000)));
+      }
+    });
+  }
+  function closeProfile() {
+    const m = $('profile-modal'); if (m) m.classList.add('hidden');
+    if (S.modal === 'profile') endOverlay();
+  }
+  function logout() {
+    try { Sound.ui(); } catch (e) {}
+    const tok = auth && auth.token;
+    if (tok) {
+      const old = auth;
+      // 서버 세션 삭제 요청(실패해도 로컬 로그아웃은 진행)
+      auth = old;
+      api('/logout', { method: 'POST', body: {} }).then(function () {});
+    }
+    writeAuth(null);
+    rank.loadedAt = 0;
+    lastSync = { state: 'idle', at: Date.now(), msg: '' };
+    try { toast('👋 로그아웃했어요 · 게임 기록은 이 기기에 그대로 남아요', '', 2200); } catch (e) {}
+    try { if (S.mode === 'title') refreshTitleStats(); } catch (e) {}
+    closeProfile();
+    updateAuthChip();
+  }
+
+  /* ---------------- 🏆 🌙 밤수 · 💰 돈수 랭킹 ---------------- */
+  function renderRankTabs() {
+    const tn = $('rank-tab-nights'), tm = $('rank-tab-money');
+    if (tn) tn.classList.toggle('on', rank.sort === 'nights');
+    if (tm) tm.classList.toggle('on', rank.sort === 'money');
+    const lg = $('rank-legend');
+    if (lg) lg.textContent = rank.sort === 'money'
+      ? '💰 돈수 = 누적 벌어들인 돈 (많을수록 위!) · 동점이면 🌙 밤수 순'
+      : '🌙 밤수 = 버틴 최고 일차 (높을수록 위!) · 동점이면 💰 돈수 순';
+  }
+  function bindRankLoginBtn() {
+    const b = $('rank-login-btn');
+    if (b) bindTapButton(b, function () { openAuth('login', true); });
+  }
+  function renderRank() {
+    renderRankTabs();
+    const st = $('rank-status');
+    if (st) {
+      if (rank.loading) st.textContent = '불러오는 중…';
+      else if (rank.error === 'offline') st.textContent = '📴 오프라인이에요';
+      else if (rank.error) st.textContent = '⚠️ 불러오지 못했어요';
+      else st.textContent = rank.total + '명 참여 중';
+    }
+    const meEl = $('rank-me');
+    if (meEl) {
+      if (!auth) {
+        meEl.innerHTML = '<button id="rank-login-btn" class="rank-login-btn" type="button">👤 로그인하면 내 기록도 올라가요!</button>';
+        bindRankLoginBtn();
+      } else if (rank.loading && !rank.rows.length) {
+        meEl.innerHTML = '<div class="rank-me-box"><b>내 순위 확인 중… (' + escHtml(auth.display_name) + ')</b><span>…</span></div>';
+      } else if (rank.error) {
+        meEl.innerHTML = '<div class="rank-me-box"><b>내 기록 · ' + escHtml(auth.display_name) + '</b><span>🌙 ' + localProgress().best_nights + '밤 · 💰 ' + fmtWon(localProgress().best_money) + '</span></div>';
+      } else {
+        const mine = rank.rows.find(function (r) { return r.username === auth.username; });
+        if (mine) {
+          meEl.innerHTML = '<div class="rank-me-box"><b>🟢 내 순위 · ' + mine.rank + '위 / ' + rank.total + '명 (' + escHtml(mine.display_name) + ')</b><span>🌙 ' + mine.best_nights + '밤 · 💰 ' + fmtWon(mine.best_money) + '</span></div>';
+        } else {
+          const lp = localProgress();
+          meEl.innerHTML = '<div class="rank-me-box"><b>아직 랭킹에 없어요 · ' + escHtml(auth.display_name) + '</b><span>🌙 ' + lp.best_nights + '밤 · 💰 ' + fmtWon(lp.best_money) + '</span></div>';
+        }
+      }
+    }
+    const listEl = $('rank-list');
+    if (!listEl) return;
+    if (rank.loading && !rank.rows.length) { listEl.innerHTML = '<div class="rank-empty">🏆 랭킹 불러오는 중…</div>'; return; }
+    if (rank.error) {
+      listEl.innerHTML = '<div class="rank-empty">' + (rank.error === 'offline' ? '📴 랭킹을 불러오지 못했어요' : '⚠️ 랭킹을 불러오지 못했어요') +
+        '<span>인터넷 연결을 확인하고 🔄 새로고침을 눌러 주세요.<br />로컬 기록은 그대로 안전해요!</span></div>';
+      return;
+    }
+    if (!rank.rows.length) {
+      listEl.innerHTML = '<div class="rank-empty">🏆 아직 달인이 없어요!<span>첫 번째 🌙 밤수 · 💰 돈수 랭커가 되어 보세요!</span></div>';
+      return;
+    }
+    let html = '';
+    rank.rows.forEach(function (r) {
+      const mine = auth && r.username === auth.username;
+      const cls = 'rank-row' + (mine ? ' me' : '') + (r.rank <= 3 ? ' top' + r.rank : '');
+      const no = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : (r.rank + '위');
+      const primary = rank.sort === 'money' ? ('💰 ' + fmtWon(r.best_money)) : ('🌙 ' + r.best_nights + '밤');
+      const secondary = rank.sort === 'money' ? ('🌙 ' + r.best_nights + '밤') : ('💰 ' + fmtWon(r.best_money));
+      html += '<div class="' + cls + '" data-user="' + escHtml(r.username) + '"' + (mine ? ' data-me="1"' : '') + '>' +
+        '<div class="rank-no">' + no + '</div>' +
+        '<div class="rank-who"><b>' + escHtml(r.display_name) + '</b><small>@' + escHtml(r.username) + (mine ? ' · 나' : '') + '</small></div>' +
+        '<div class="rank-nums"><b>' + primary + '</b><span>' + secondary + '</span></div>' +
+        '</div>';
+    });
+    listEl.innerHTML = html;
+  }
+  function loadRank(force) {
+    if (!force && rank.loadedAt && Date.now() - rank.loadedAt < 15000 && !rank.error) { renderRank(); return; }
+    rank.loading = true;
+    rank.error = '';
+    renderRank();
+    api('/leaderboard?sort=' + encodeURIComponent(rank.sort) + '&limit=1000', { method: 'GET', auth: false }).then(function (r) {
+      rank.loading = false;
+      if (r.ok && r.data) {
+        rank.rows = Array.isArray(r.data.rows) ? r.data.rows : [];
+        rank.total = Number(r.data.total);
+        if (!isFinite(rank.total)) rank.total = rank.rows.length;
+        rank.loadedAt = Date.now();
+        rank.error = '';
+      } else {
+        rank.rows = [];
+        rank.error = r.net ? 'offline' : 'error';
+      }
+      renderRank();
+    });
+  }
+  function openRank(sort) {
+    const m = $('rank-modal');
+    if (!m) return;
+    try { Sound.unlock(); Sound.ui(); } catch (e) {}
+    beginOverlay('rank');
+    const am = $('auth-modal'); if (am) am.classList.add('hidden');
+    const pm = $('profile-modal'); if (pm) pm.classList.add('hidden');
+    rank.sort = sort === 'money' ? 'money' : 'nights';
+    renderRankTabs();
+    m.classList.remove('hidden');
+    renderRank();
+    loadRank(false);
+  }
+  function closeRank() {
+    const m = $('rank-modal'); if (m) m.classList.add('hidden');
+    if (S.modal === 'rank') endOverlay();
+    try { Sound.ui(); } catch (e) {}
+  }
+  function setRankSort(sort) {
+    sort = sort === 'money' ? 'money' : 'nights';
+    if (rank.sort === sort && rank.loadedAt && !rank.error) { renderRank(); return; }
+    rank.sort = sort;
+    renderRankTabs();
+    loadRank(true);
+  }
+
+  /* ---------------- 부팅: 저장된 로그인 복원 + 자동 병합·동기화 ---------------- */
+  function boot() {
+    if (inited) return;
+    inited = true;
+    auth = readAuth();
+    updateAuthChip();
+    PCBANG_SYNC = { ready: function () { return inited; }, schedule: schedule };
+    if (auth && auth.token) {
+      api('/me', { method: 'GET' }).then(function (r) {
+        if (r.net) { setSync('err', '📴 오프라인이에요 — 로그인 유지 중 (기기에 저장)'); return; }
+        if (r.status === 401) { handleBadToken(); return; }
+        if (r.ok && r.data.user) {
+          auth.username = r.data.user.username;
+          auth.display_name = r.data.user.display_name;
+          writeAuth(auth);
+          applyCloud(r.data.progress);
+          pushSave();
+        }
+      });
+    } else {
+      setSync('idle', '게스트로 플레이 중 — 로그인하면 클라우드에 저장돼요');
+    }
+    try {
+      window.addEventListener('online', function () { if (auth) { schedule(150); } });
+      window.addEventListener('offline', function () { if (auth) setSync('err', '📴 오프라인이에요 — 기록은 이 기기에 저장돼요'); });
+    } catch (e) {}
+  }
+
+  /* ---------------- 버튼 바인딩 ---------------- */
+  function bind() {
+    bindTapButton($('btn-auth-chip'), function () {
+      try { Sound.unlock(); } catch (e) {}
+      if (S.modal && OVERLAYS.indexOf(S.modal) < 0) return;
+      if (auth) openProfile(); else openAuth('login');
+    });
+    bindTapButton($('btn-home-rank'), function () {
+      try { Sound.unlock(); } catch (e) {}
+      if (S.mode !== 'title' || S.modal) return;
+      openRank('nights');
+    });
+    bindTapButton($('btn-rank'), function () {
+      try { Sound.unlock(); } catch (e) {}
+      if (S.mode !== 'playing' || S.modal) return;
+      openRank('nights');
+    });
+    bindTapButton($('btn-settle-rank'), function () {
+      try { Sound.unlock(); } catch (e) {}
+      if (S.modal && OVERLAYS.indexOf(S.modal) < 0 && S.modal !== 'settle') return;
+      openRank('nights');
+    });
+    bindTapButton($('auth-close'), function () { closeAuth(); });
+    bindTapButton($('auth-tab-login'), function () { try { Sound.ui(); } catch (e) {} setAuthTab('login'); });
+    bindTapButton($('auth-tab-register'), function () { try { Sound.ui(); } catch (e) {} setAuthTab('register'); });
+    bindTapButton($('auth-submit'), function () { submitAuth(); });
+    ['auth-username', 'auth-display', 'auth-password'].forEach(function (id) {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { try { e.preventDefault(); } catch (err) {} submitAuth(); }
+      });
+    });
+    bindTapButton($('prof-close'), function () { try { Sound.ui(); } catch (e) {} closeProfile(); });
+    bindTapButton($('prof-sync-btn'), function () {
+      try { Sound.ui(); } catch (e) {}
+      if (!auth) return;
+      pushSave().then(function (r) {
+        if (!r) return;
+        try {
+          if (r.ok) toast('☁️ 클라우드 동기화 완료!', 'good', 1600);
+          else if (r.net) toast('📴 오프라인이에요 — 이 기기에 저장돼요', '', 1800);
+        } catch (e) {}
+      });
+    });
+    bindTapButton($('prof-rank-btn'), function () { openRank(rank.sort); });
+    bindTapButton($('prof-logout-btn'), function () { logout(); });
+    bindTapButton($('rank-close'), function () { closeRank(); });
+    bindTapButton($('rank-tab-nights'), function () { try { Sound.ui(); } catch (e) {} setRankSort('nights'); });
+    bindTapButton($('rank-tab-money'), function () { try { Sound.ui(); } catch (e) {} setRankSort('money'); });
+    bindTapButton($('rank-refresh'), function () {
+      try { Sound.ui(); } catch (e) {}
+      rank.loadedAt = 0;
+      loadRank(true);
+    });
+  }
+
+  return {
+    boot: boot, bind: bind,
+    api: api,
+    localProgress: localProgress, applyCloud: applyCloud,
+    schedule: schedule, pushSave: pushSave,
+    openAuth: openAuth, closeAuth: closeAuth, submitAuth: submitAuth, setAuthTab: setAuthTab,
+    openProfile: openProfile, closeProfile: closeProfile, logout: logout,
+    openRank: openRank, closeRank: closeRank, loadRank: loadRank, setRankSort: setRankSort, hideOverlays: hideOverlays,
+    auth: function () { return auth ? { token: auth.token, username: auth.username, display_name: auth.display_name } : null; },
+    state: function () {
+      return {
+        inited: inited, auth: auth ? { username: auth.username, display_name: auth.display_name } : null,
+        sync: { state: lastSync.state, msg: lastSync.msg, at: lastSync.at },
+        rank: { sort: rank.sort, total: rank.total, count: rank.rows.length, loading: rank.loading, error: rank.error, loadedAt: rank.loadedAt },
+        baseModal: baseModal, S_modal: S.modal
+      };
+    }
+  };
+})();
+
+// v5.6 부팅: 로그인 복원(비동기 · 실패해도 게임 흐름 무영향) + 버튼 연결
+PCBANG.boot();
+PCBANG.bind();
 
 // 디버그/테스트용 핸들 (읽기·시나리오 검증용)
 window.__pcbang = {
@@ -9572,7 +10458,14 @@ window.__pcbang = {
   },
   hasParticles: function () { return !!(PuffPool && BitPool); },
   errors: function () { return bootErrors.slice(); },
-  safeStart: safeStart
+  safeStart: safeStart,
+  // ---- v5.6: 👤 로그인 · ☁️ 클라우드 저장 · 🏆 🌙 밤수/💰 돈수 랭킹 ----
+  PCBANG: PCBANG, PCBANG_API: PCBANG_API, store: store, K: K,
+  // ---- v5.6: 🎮 게임 모드 3종 + 4단계 타임존 ----
+  GAME_MODES: GAME_MODES, GAME_MODE_IDS: GAME_MODE_IDS, ZONES: ZONES, ZONE_SPANS: ZONE_SPANS, ZONE_MOODS: ZONE_MOODS,
+  selectedModeId: selectedModeId, setSelectedMode: setSelectedMode, ModeUI: ModeUI, zoneAt: zoneAt, zoneNow: zoneNow,
+  villainWeightMap: villainWeightMap, pickMenuForOrder: pickMenuForOrder, pickComplaintDef: pickComplaintDef,
+  applyZone: applyZone, applyZoneMood: applyZoneMood, resetZoneMood: resetZoneMood, zoneGap: zoneGap, nextVillainKind: nextVillainKind, pickVillainKind: pickVillainKind
 };
 
 // 시작

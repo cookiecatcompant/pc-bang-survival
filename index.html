@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PC방에서 살아남기 v5.5.1 · 오프라인 단일 번들. v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 근무 시간 18:00~23:00(600초) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<!-- PC방에서 살아남기 v5.6 · 오프라인 단일 번들. v5.6: 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈) · v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' + 한 판 5분(참여 300초 · 현실 1분=게임 1시간 · 18:00~23:00) · v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
 <html lang="ko" data-wide>
 <head>
   <meta charset="UTF-8" />
@@ -13,6 +13,7 @@
   <div id="stage">
     <canvas id="gl"></canvas>
     <canvas id="gl2d" class="hidden" aria-hidden="true"></canvas>
+    <div id="zone-tint" aria-hidden="true"></div>
     <div id="bubbles"></div>
     <div id="flashes"><div id="flash-red"></div><div id="flash-green"></div><div id="flash-gold"></div></div>
   </div>
@@ -28,10 +29,10 @@
         <div class="shift-row">
           <span id="hud-clock" class="clock">18:00</span>
           <span id="hud-phase" class="phase-tag free">자유입장</span>
-          <span id="hud-time" class="time">10:00</span>
+          <span id="hud-time" class="time">5:00</span>
         </div>
         <div class="shift-bar"><i id="shift-fill"></i></div>
-        <div class="shift-scale" id="shift-scale">⏱ 2분 = 1시간 · PC 이용료 ₩1,500/h</div>
+        <div class="shift-scale" id="shift-scale">⏱ 1분 = 1시간 · 한 판 5분 · PC 이용료 ₩1,500/h</div>
       </div>
       <button id="btn-mute" class="icon-btn" aria-label="소리 켜기/끄기">🔊</button>
       <button id="btn-home" class="icon-btn home-mini" type="button" aria-label="홈 메뉴로">🏠</button>
@@ -48,6 +49,7 @@
     <button id="btn-view" class="side-btn" type="button" aria-label="전체 보기 전환"><span class="sb-ico">🗺️</span><span class="sb-txt">전체</span></button>
     <button id="btn-early" class="side-btn" type="button" aria-label="조기 정산"><span class="sb-ico">🏁</span><span class="sb-txt">조기정산</span></button>
     <button id="btn-shop" class="side-btn shop" type="button" aria-label="상점 · 확장"><span class="sb-ico">🏪</span><span class="sb-txt">상점·확장</span></button>
+    <button id="btn-rank" class="side-btn rank" type="button" aria-label="랭킹"><span class="sb-ico">🏆</span><span class="sb-txt">랭킹</span></button>
   </div>
 
   <!-- v5: 카운터 POS 주문·민원 바 + 드로어 -->
@@ -100,9 +102,20 @@
   <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
   <div id="title-screen" class="screen home-screen">
     <div class="title-inner home-inner">
-      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.5.1</div>
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.6</div>
       <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
-      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 5종 · 🥷 몰래 잼민이 · 🪑 좌석 확장</p>
+      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 5종 · 🥷 몰래 잼민이 · ☀️종일 · ♾️무한</p>
+      <!-- v5.6: 게임 모드 선택 3종 — 🌙 야간 알바(5분) / ☀️ 종일 알바(15분) / ♾️ 무한 모드 -->
+      <div class="mode-pick" id="mode-pick" role="group" aria-label="게임 모드 선택">
+        <button id="mode-night" class="mode-chip on" type="button" data-mode="night" aria-pressed="true"><span class="mc-ico">🌙</span><span class="mc-col"><b>야간 알바</b><small>5분 · 18~23시</small></span></button>
+        <button id="mode-fullday" class="mode-chip" type="button" data-mode="fullday" aria-pressed="false"><span class="mc-ico">☀️</span><span class="mc-col"><b>종일 알바</b><small>15분 · 07~24시</small></span></button>
+        <button id="mode-endless" class="mode-chip" type="button" data-mode="endless" aria-pressed="false"><span class="mc-ico">♾️</span><span class="mc-col"><b>무한 모드</b><small>15분×∞ · 멘탈 0까지</small></span></button>
+      </div>
+      <div class="mode-desc" id="mode-desc">🌙 야간 알바 — 18:00~23:00 · 야간 단속 · 🥷 몰래 잼민이</div>
+      <!-- v5.6: 로그인 칩 — 로그인 후엔 👤 닉네임 (누르면 프로필/동기화/로그아웃 모달) -->
+      <div class="home-account">
+        <button id="btn-auth-chip" class="acct-chip" type="button" aria-label="로그인 · 내 프로필"><span class="acct-ico">👤</span><span id="auth-chip-lbl">로그인</span></button>
+      </div>
       <div class="home-chips">
         <div class="hchip"><small>최고 일차</small><b id="t-best-day">0일차</b></div>
         <div class="hchip"><small>누적 보유금</small><b id="t-total">₩0</b></div>
@@ -112,8 +125,9 @@
       <div class="home-grid">
         <button id="btn-home-shop" class="btn btn-ghost home-btn" type="button">🏪 상점 · 확장</button>
         <button id="btn-home-guide" class="btn btn-ghost home-btn" type="button">📖 게임 방법</button>
+        <button id="btn-home-rank" class="btn btn-ghost home-btn rank" type="button">🏆 밤수·돈수 랭킹</button>
         <button id="btn-home-mute" class="btn btn-ghost home-btn" type="button">🔊 소리 ON</button>
-        <button id="btn-reset-day" class="btn btn-ghost home-btn hidden" type="button">1일차부터 다시 출근</button>
+        <button id="btn-reset-day" class="btn btn-ghost home-btn wide hidden" type="button">1일차부터 다시 출근</button>
       </div>
       <p class="title-hint">오늘은 <b id="t-day">1일차</b> 출근 · 최고 수령액 <b id="t-best-pay">₩0</b><br />화면 아무 곳이나 누르고 드래그하면 그 자리에 조이스틱이 생겨요! (짧은 탭은 이동 없음)</p>
     </div>
@@ -127,13 +141,15 @@
         <button id="guide-close" class="shop-close" type="button" aria-label="닫기">✕</button>
       </div>
       <div class="guide-list">
-        <div class="gstep"><b>🕕 근무 시간 18:00 ~ 23:00</b><span>오후 6시 출근, 밤 11시 퇴근! 현실 2분 = 게임 1시간이라 하루 풀근무는 10분(600초), 언제든 🏁 조기정산으로 마감할 수 있어요. 10시가 되면 퇴실 방송 + 신분증 검사!</span></div>
+        <div class="gstep"><b>🕕 근무 시간 18:00 ~ 23:00 · 한 판 5분!</b><span>오후 6시 출근, 밤 11시 퇴근! 현실 1분 = 게임 1시간이라 한 판 풀근무는 딱 5분(300초) — 18:00~21:59 자유입장(4분) → 22:00 정각 퇴실 방송 + 전수 신분증 검사 → 22:00~22:59 야간 단속(1분) → 23:00 퇴근·정산! 언제든 🏁 조기정산으로 마감할 수 있어요.</span></div>
         <div class="gstep"><b>🕹️ 동적 조이스틱</b><span>화면 아무 곳이나 누르고 드래그하면 그 자리에 조이스틱이 생겨요. 짧은 탭으로는 이동하지 않아요!</span></div>
         <div class="gstep"><b>🍳 직접 조리</b><span>카운터 POS에서 주문 확인 → 조리실 가스레인지 앞에서 물 붓기·재료·불 끄기! 음료는 꾹 눌러 빠르게 따르기!</span></div>
         <div class="gstep"><b>🛠️ 직접 수리</b><span>민원이 오면 해당 좌석으로 가서 🛠️ 수리! 재부팅·장비교체·에어컨·소음주의·영수증 미니게임.</span></div>
         <div class="gstep"><b>🪪 22:00 신분증 검사</b><span>10시 방송 후 안 나간 손님 전수 검사! 2008.01.01 이전 출생 = 성인, 미성년·위조는 입장/퇴실 컷!</span></div>
         <div class="gstep"><b>🤡 진상 빌런 5종</b><span>아줌마 외부 음식 · 키보드 난장판 · 게임 데타 · 유해 사이트(모자이크) · 잼민이 질주! 가까이 가서 대응 버튼으로 직접 미니게임을 해결하면 보너스 +₩2,000!<br /><b>🥷 몰래 들어온 잼민이</b> — 밤 10시 이후엔 잼민이 빌런이 희귀 이스터에그로 변장해 몰래 들어와요! 현장 적발 시 <b>단속 보너스 +₩3,000</b> + 입구로 퇴장!</span></div>
         <div class="gstep"><b>🪑 좌석 확장</b><span>1일차엔 A열(1~5번) 5석만 오픈! 🏪 상점·확장 탭에서 B열(6~10번)·C열(11~17번)·D열(18~24번)을 넓혀 24석 만석 PC방으로 키워요!</span></div>
+        <div class="gstep"><b>🎮 게임 모드 3종</b><span>홈에서 골라서 출근! <b>🌙 야간 알바(5분)</b> = 18:00~23:00 · 22:00 신분증 컷 · 🥷 몰래 잼민이 / <b>☀️ 종일 알바(15분)</b> = 07:00~24:00 4타임! 🌅아침(07~12 한산·라면·커피) → 🌤아침 마무리(12~13) → 🏃잼민이 타임(13~16 잼민이 질주·소음·음료/소떡소떡 폭주) → 🖥️평범 타임(16~21) → 🚨성인 민폐 타임(21~24 성인 진상 5종 폭주 + 22:00 신분증 컷 + 🥷 몰래 잼민이!) / <b>♾️ 무한 모드</b> = 종일 4타임을 멘탈 ❤️3이 0이 될 때까지 Day 1→2→3… 무한 반복(24:00마다 일일 정산 · 🌙 밤수 +1 · 멘탈 0이면 최종 정산)!</span></div>
+        <div class="gstep"><b>👤 로그인 · 🏆 밤수·돈수 랭킹</b><span>홈의 <b>👤 로그인</b>으로 가입하면 기록이 클라우드에 자동 저장되고, <b>🏆 랭킹</b>에서 친구들과 <b>🌙 밤수(버틴 최고 일차)</b> · <b>💰 돈수(누적 벌어들인 돈)</b>를 겨뤄요! 로그인 없이 게스트로도 그냥 즐길 수 있어요.</span></div>
       </div>
       <button id="guide-ok" class="btn btn-primary guide-ok" type="button">알겠어요!</button>
     </div>
@@ -279,7 +295,7 @@
     <div class="settle-wrap">
       <div class="receipt" id="receipt">
         <div class="receipt-head">〈오늘 알바 정산표〉</div>
-        <div class="receipt-day" id="receipt-day">DAY 1 · 교대 600초 = 게임 18:00~23:00 (2분=1시간)</div>
+        <div class="receipt-day" id="receipt-day">DAY 1 · 교대 300초(한 판 5분) = 게임 18:00~23:00 (1분=1시간)</div>
         <div id="receipt-lines"></div>
         <div class="receipt-total"><span class="lbl">오늘 총 수령액</span><span class="val" id="receipt-total">₩0</span></div>
         <div class="receipt-sub" id="receipt-hourly">환산 시급 ₩0 / h</div>
@@ -290,7 +306,7 @@
         <button id="btn-retry" class="btn btn-ghost" type="button">🔄 다시 도전</button>
         <button id="btn-nextday" class="btn btn-primary" type="button">다음 날 출근! →</button>
       </div>
-      <div class="settle-mini"><button id="btn-to-title" class="btn btn-ghost btn-sm" type="button">타이틀로</button></div>
+      <div class="settle-mini"><button id="btn-to-title" class="btn btn-ghost btn-sm" type="button">타이틀로</button><button id="btn-settle-rank" class="btn btn-ghost btn-sm" type="button">🏆 밤수·돈수 랭킹</button></div>
     </div>
   </div>
 
@@ -322,6 +338,76 @@
         <button id="rc-cancel" class="btn btn-ghost" type="button">계속 하기</button>
         <button id="rc-ok" class="btn btn-primary" type="button">🔄 초기화하고 1일차로</button>
       </div>
+    </div>
+  </div>
+
+  <!-- v5.6: 👤 로그인 / 회원가입 모달 -->
+  <div id="auth-modal" class="modal hidden">
+    <div class="auth-wrap">
+      <div class="auth-head">
+        <div class="auth-title">👤 PC방 알바 로그인</div>
+        <button id="auth-close" class="shop-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="auth-tabs">
+        <button id="auth-tab-login" class="shop-tab on" type="button">로그인</button>
+        <button id="auth-tab-register" class="shop-tab" type="button">회원가입</button>
+      </div>
+      <div class="auth-note" id="auth-note">로그인하면 내 기록이 클라우드에 저장되고 🌙 밤수 · 💰 돈수 랭킹에 올라가요!</div>
+      <div id="auth-form" class="auth-form">
+        <label class="auth-field"><span>아이디</span><input id="auth-username" type="text" inputmode="latin" autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="영문·숫자·_ 3~20자" maxlength="20" /></label>
+        <label class="auth-field hidden" id="auth-display-row"><span>닉네임</span><input id="auth-display" type="text" autocomplete="nickname" placeholder="2~16자 · 랭킹에 보여요" maxlength="16" /></label>
+        <label class="auth-field"><span>비밀번호</span><input id="auth-password" type="password" autocomplete="current-password" placeholder="4자 이상" maxlength="128" /></label>
+        <div id="auth-msg" class="auth-msg"></div>
+        <button id="auth-submit" class="btn btn-primary auth-submit" type="button">로그인</button>
+      </div>
+      <div class="auth-foot">게스트로도 그냥 즐길 수 있어요 · 로그인 기록은 이 기기에도 남아요</div>
+    </div>
+  </div>
+
+  <!-- v5.6: 👤 내 프로필 · 동기화 · 로그아웃 모달 -->
+  <div id="profile-modal" class="modal hidden">
+    <div class="prof-wrap">
+      <div class="auth-head">
+        <div class="auth-title">👤 내 알바 프로필</div>
+        <button id="prof-close" class="shop-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="prof-id">
+        <div class="prof-ava">👤</div>
+        <div class="prof-name"><b id="prof-display">닉네임</b><span id="prof-username">@id</span></div>
+      </div>
+      <div class="prof-stats">
+        <div class="hchip"><small>🌙 밤수</small><b id="prof-nights">0밤</b></div>
+        <div class="hchip"><small>💰 돈수</small><b id="prof-money">₩0</b></div>
+        <div class="hchip"><small>보유금</small><b id="prof-wallet">₩0</b></div>
+      </div>
+      <div id="prof-sync" class="prof-sync">☁️ 동기화 상태 확인 중…</div>
+      <div class="prof-actions">
+        <button id="prof-sync-btn" class="btn btn-ghost btn-sm" type="button">🔄 지금 동기화</button>
+        <button id="prof-rank-btn" class="btn btn-ghost btn-sm" type="button">🏆 랭킹 보기</button>
+        <button id="prof-logout-btn" class="btn btn-cut btn-sm" type="button">로그아웃</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v5.6: 🏆 밤수 · 돈수 랭킹 모달 -->
+  <div id="rank-modal" class="modal hidden">
+    <div class="rank-wrap">
+      <div class="auth-head">
+        <div class="auth-title">🏆 밤수 · 돈수 랭킹</div>
+        <button id="rank-close" class="shop-close" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="rank-tabs">
+        <button id="rank-tab-nights" class="shop-tab on" type="button">🌙 밤수 랭킹</button>
+        <button id="rank-tab-money" class="shop-tab" type="button">💰 돈수 랭킹</button>
+      </div>
+      <div class="rank-legend" id="rank-legend">🌙 밤수 = 버틴 최고 일차 · 💰 돈수 = 누적 벌어들인 돈</div>
+      <div id="rank-me" class="rank-me"></div>
+      <div class="rank-bar">
+        <span id="rank-status" class="rank-status">불러오는 중…</span>
+        <button id="rank-refresh" class="btn btn-ghost btn-sm rank-refresh" type="button">🔄 새로고침</button>
+      </div>
+      <div id="rank-list" class="rank-list"></div>
+      <div class="rank-foot">기록은 정산하거나 상점에서 쓰면 자동으로 올라가요!</div>
     </div>
   </div>
 
