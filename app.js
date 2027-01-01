@@ -10083,7 +10083,8 @@ var PCBANG = (function () {
         else endOverlay();
         return;
       }
-      const msg = (r.data && r.data.message) ? r.data.message : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      const msg = (r.status === 404) ? '서버가 아직 준비 중이에요. 잠시 후 다시 시도해 주세요. (게스트로는 그냥 플레이돼요!)'
+        : ((r.data && r.data.message) ? r.data.message : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setAuthMsg('⚠️ ' + msg);
       try { Sound.buzz(); } catch (e) {}
     });
@@ -10180,6 +10181,7 @@ var PCBANG = (function () {
     if (st) {
       if (rank.loading) st.textContent = '불러오는 중…';
       else if (rank.error === 'offline') st.textContent = '📴 오프라인이에요';
+      else if (rank.error === 'soon') st.textContent = '⚙️ 서버 준비 중';
       else if (rank.error) st.textContent = '⚠️ 불러오지 못했어요';
       else st.textContent = rank.total + '명 참여 중';
     }
@@ -10206,8 +10208,9 @@ var PCBANG = (function () {
     if (!listEl) return;
     if (rank.loading && !rank.rows.length) { listEl.innerHTML = '<div class="rank-empty">🏆 랭킹 불러오는 중…</div>'; return; }
     if (rank.error) {
-      listEl.innerHTML = '<div class="rank-empty">' + (rank.error === 'offline' ? '📴 랭킹을 불러오지 못했어요' : '⚠️ 랭킹을 불러오지 못했어요') +
-        '<span>인터넷 연결을 확인하고 🔄 새로고침을 눌러 주세요.<br />로컬 기록은 그대로 안전해요!</span></div>';
+      const head = rank.error === 'offline' ? '📴 랭킹을 불러오지 못했어요' : (rank.error === 'soon' ? '⚙️ 랭킹 서버가 아직 준비 중이에요' : '⚠️ 랭킹을 불러오지 못했어요');
+      const sub = rank.error === 'soon' ? '잠시 후 🔄 새로고침을 눌러 주세요.<br />게임과 로컬 기록은 그대로 즐길 수 있어요!' : '인터넷 연결을 확인하고 🔄 새로고침을 눌러 주세요.<br />로컬 기록은 그대로 안전해요!';
+      listEl.innerHTML = '<div class="rank-empty">' + head + '<span>' + sub + '</span></div>';
       return;
     }
     if (!rank.rows.length) {
@@ -10244,7 +10247,7 @@ var PCBANG = (function () {
         rank.error = '';
       } else {
         rank.rows = [];
-        rank.error = r.net ? 'offline' : 'error';
+        rank.error = r.net ? 'offline' : (r.status === 404 ? 'soon' : 'error');
       }
       renderRank();
     });
