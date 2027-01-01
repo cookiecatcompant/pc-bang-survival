@@ -832,3 +832,97 @@ button { font-family: inherit; color: inherit; border: 0; background: none; curs
 }
 #pos-drawer { overscroll-behavior: contain; }
 .posd-panel { overscroll-behavior: contain; }
+
+/* =========================================================
+   v5.5: 진상 빌런 5종 · 좌석 확장 · 상점 탭 · 빌런 대사 말풍선
+   ========================================================= */
+/* 빌런 대사 말풍선 (b-say) */
+.b-say { position: relative; max-width: 200px; background: rgba(12, 16, 36, .95); border: 2px solid #ff3ea5; border-radius: 14px; padding: 6px 9px; font-family: var(--font-title); font-size: 12.5px; line-height: 1.3; color: #fff; text-align: center; box-shadow: 0 0 16px rgba(255, 62, 165, .5), 0 5px 16px rgba(0, 0, 0, .55); white-space: normal; word-break: keep-all; }
+.b-say::after { content: ''; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #ff3ea5; border-bottom: 0; }
+.b-say .bs-ico { display: inline-block; margin-right: 3px; }
+
+/* 상점 · 확장 탭 */
+.shop-tabs { display: flex; gap: 6px; }
+.shop-tab { flex: 1; min-height: 42px; border-radius: 13px; font-family: var(--font-title); font-size: 14px; color: #cfd8ff; background: rgba(14, 20, 44, .9); border: 1.5px solid rgba(120, 200, 255, .3); touch-action: manipulation; }
+.shop-tab.on { color: #05202e; background: linear-gradient(180deg, #a9f0ff, #35b6ff); border-color: #d4f7ff; box-shadow: 0 0 14px rgba(53, 231, 255, .45); }
+.sg-range { font-family: var(--font-body); font-size: 11px; color: #9fb0d6; font-weight: 400; }
+.shop-ext-note { font-size: 12px; color: #c5d3f2; text-align: center; line-height: 1.4; background: rgba(20, 28, 58, .7); border: 1px dashed rgba(120, 200, 255, .3); border-radius: 12px; padding: 7px 9px; }
+.shop-ext-note b { color: #ffe14d; }
+
+/* 진상 빌런 대응 미니게임 모달 */
+#villain-modal { z-index: 27; }
+.vil-wrap { position: relative; width: 100%; max-width: 380px; margin: auto; display: flex; flex-direction: column; gap: 8px; background: rgba(12, 10, 30, .97); border: 2px solid rgba(255, 120, 190, .5); border-radius: 22px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 14px 44px rgba(0, 0, 0, .7); }
+.vil-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vil-title { font-family: var(--font-title); font-size: 18px; color: #fff; text-shadow: 0 0 12px rgba(255, 62, 165, .5); line-height: 1.2; }
+.vil-seat { font-family: var(--font-num); font-weight: 800; font-size: 17px; color: var(--yellow); margin-left: 4px; }
+.vil-close { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 13px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 150, 200, .35); font-size: 17px; color: #ffd6ef; touch-action: manipulation; }
+.vil-close:active { transform: scale(.94); }
+.vil-steps { display: flex; flex-wrap: wrap; gap: 5px; }
+.vil-stage { min-height: 220px; border-radius: 18px; background: radial-gradient(120% 90% at 50% 20%, #2a1450 0%, #0c0a24 70%); border: 1.5px solid rgba(255, 120, 190, .28); padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.vil-hint { text-align: center; font-family: var(--font-title); font-size: 15px; color: #ffe9a0; min-height: 22px; line-height: 1.3; }
+.vil-pause { text-align: center; font-size: 11px; color: var(--sub); }
+.vil-result { position: absolute; inset: 0; border-radius: 22px; background: rgba(8, 6, 22, .9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px; text-align: center; animation: repStampIn .32s cubic-bezier(.2, 1.6, .4, 1) both; z-index: 2; }
+.vil-stamp { font-family: var(--font-logo); font-size: 34px; color: #7dffc4; border: 4px solid #3dffa2; border-radius: 16px; padding: 4px 14px; transform: rotate(-5deg); text-shadow: 0 0 18px rgba(61, 255, 162, .7); box-shadow: 0 0 24px rgba(61, 255, 162, .4); }
+.vil-rsub { font-family: var(--font-title); font-size: 15px; color: #fff3b0; line-height: 1.35; }
+
+/* ① 아줌마 외부 음식 */
+.vil-out { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vo-desk { width: 100%; display: flex; gap: 8px; justify-content: center; padding: 14px 8px 18px; border-radius: 14px; background: linear-gradient(180deg, #2b2450, #1a1636); border: 2px solid rgba(255, 225, 77, .35); box-shadow: inset 0 -6px 0 rgba(0, 0, 0, .25); }
+.vo-item { flex: 1; max-width: 100px; min-height: 96px; border-radius: 14px; background: rgba(10, 12, 30, .85); border: 2px solid rgba(255, 179, 71, .6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; font-family: var(--font-title); touch-action: manipulation; transition: transform .12s, opacity .18s; }
+.vo-item .vo-ico { font-size: 38px; line-height: 1; }
+.vo-item .vo-lab { font-size: 12px; color: #ffe9a0; }
+.vo-item:active { transform: scale(.93); }
+.vo-item.gone { opacity: .3; transform: scale(.82) rotate(-8deg); border-style: dashed; border-color: rgba(255, 255, 255, .25); pointer-events: none; }
+.vo-item.gone::after { content: '치움 ✓'; font-size: 12px; color: #7dffc4; }
+.vo-item.gone .vo-lab { display: none; }
+.vo-count { font-family: var(--font-title); font-size: 16px; color: #ffe9a0; }
+.vo-tray { font-family: var(--font-title); font-size: 13px; color: #c9ffe8; background: rgba(10, 30, 26, .7); border: 1px solid rgba(61, 255, 162, .45); border-radius: 10px; padding: 4px 10px; }
+
+/* ② 키보드 난장판 */
+.vil-dirty { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.vd-desk { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 14px; background: linear-gradient(180deg, #23305a, #131a36); border: 2px solid rgba(120, 200, 255, .3); }
+.vd-stains { display: flex; gap: 6px; }
+.vd-stain { flex: 1; min-height: 62px; border-radius: 12px; border: 2px solid rgba(255, 179, 71, .55); background: rgba(60, 34, 14, .8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: #ffe9a0; font-family: var(--font-title); touch-action: manipulation; transition: opacity .18s, transform .12s; }
+.vd-stain i { font-style: normal; font-size: 24px; line-height: 1; }
+.vd-stain b { font-size: 10.5px; font-weight: 700; }
+.vd-stain:active { transform: scale(.94); }
+.vd-stain.wipe1 { opacity: .75; border-color: #35e7ff; box-shadow: 0 0 10px rgba(53, 231, 255, .5); }
+.vd-stain.wipe2, .vd-stain.gone { opacity: .25; border-style: dashed; border-color: rgba(255, 255, 255, .25); pointer-events: none; }
+.vd-kbbox { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.vd-kb { display: flex; flex-direction: column; gap: 4px; padding: 7px 8px; border-radius: 10px; background: #0c1024; border: 2px solid rgba(120, 200, 255, .3); }
+.vd-row { display: flex; gap: 4px; }
+.vd-key { width: 30px; height: 28px; border-radius: 6px; background: #2a3560; border: 1px solid rgba(160, 190, 255, .35); color: #dfe7ff; font-family: var(--font-num); font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+button.vd-key.missing { background: #ff3ea5; border: 2px solid #ffe1f1; color: #fff; animation: vdGlow .55s ease-in-out infinite alternate; touch-action: manipulation; }
+@keyframes vdGlow { from { box-shadow: 0 0 4px rgba(255, 62, 165, .55); } to { box-shadow: 0 0 14px rgba(255, 62, 165, .95); } }
+.vd-key.fixed { background: #1f8f5f; border-color: #7dffc4; color: #eafff5; }
+.vd-kblab { font-family: var(--font-title); font-size: 11.5px; color: #9fe8ff; }
+.vd-count { font-family: var(--font-title); font-size: 15px; color: #ffe9a0; }
+.vd-wipe { font-family: var(--font-title); font-size: 12.5px; color: #c9ffe8; }
+
+/* ③ 게임 데타 */
+.vil-tilt { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vt-face { font-size: 46px; line-height: 1; }
+.vt-count { font-family: var(--font-title); font-size: 16px; color: #ffe9a0; }
+.vt-btn { background: linear-gradient(180deg, #b9ffd9, #3dffa2); color: #05261a; border-color: #e3fff2; box-shadow: 0 5px 0 #0f7a4c; font-size: 17px; }
+
+/* ④ 유해 사이트 (PG 안전 모자이크) */
+.vil-adult { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.va-screen { width: 100%; max-width: 300px; border-radius: 12px; overflow: hidden; background: #140c1c; border: 3px solid #ff3ea5; box-shadow: 0 0 20px rgba(255, 62, 165, .45); }
+.va-badge { background: #d8192e; color: #fff; font-family: var(--font-title); font-size: 15px; text-align: center; padding: 4px 6px; letter-spacing: .02em; animation: tagPulse .7s ease-in-out infinite alternate; }
+.va-mosaic { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 6px; background: #1a1024; }
+.va-mosaic i { display: block; aspect-ratio: 1 / 1; border-radius: 2px; }
+.va-mosaic.shaking { animation: vaShake .18s linear; }
+@keyframes vaShake { 0% { transform: translate(0, 0); } 30% { transform: translate(-3px, 2px); } 60% { transform: translate(3px, -2px); } 100% { transform: translate(0, 0); } }
+.va-foot { background: #2a0a18; color: #ffb3d1; font-family: var(--font-title); font-size: 13px; text-align: center; padding: 4px 6px; }
+.va-dots { display: flex; gap: 8px; }
+.va-dots i { width: 13px; height: 13px; border-radius: 50%; background: rgba(255, 255, 255, .18); border: 1.5px solid rgba(255, 255, 255, .5); }
+.va-dots i.on { background: #ff3ea5; box-shadow: 0 0 10px #ff3ea5; }
+.va-btn { background: linear-gradient(180deg, #ff9ab8, #ff3e6e); color: #2a0410; border-color: #ffe0e8; box-shadow: 0 5px 0 #8e0f22; }
+
+/* ⑤ 잼민이 제지 */
+.vil-kid { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vk-scene { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.vk-runner { font-size: 42px; animation: vkRun .5s ease-in-out infinite alternate; }
+@keyframes vkRun { from { transform: translateY(0) rotate(-6deg); } to { transform: translateY(-6px) rotate(6deg); } }
+.vk-say { font-family: var(--font-title); font-size: 14px; color: #fff; background: rgba(12, 16, 36, .92); border: 2px solid #ff3ea5; border-radius: 14px; padding: 6px 10px; }
+.vk-btn { background: linear-gradient(180deg, #ffe66b, #ffb52e); color: #27120a; border-color: #fff3b0; box-shadow: 0 5px 0 #a8650a; font-size: 16px; }

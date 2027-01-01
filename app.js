@@ -1,5 +1,10 @@
 /* =========================================================
-   PC방에서 살아남기 — v5.4 (오프라인 단일 번들 · 손도면 24석 매장)
+   PC방에서 살아남기 — v5.5 (오프라인 단일 번들 · 손도면 24석 매장)
+   v5.5: 🤡 신규 진상 빌런 5종 순환 등장 — 아줌마 외부 음식(🍱) · 키보드 난장판(⌨️) · 게임 데타(🎮)
+         · 유해 사이트(PG 안전 모자이크 🚨) · 잼민이 뛰어 다니기(🏃 작은 R6가 통로 질주) + 각각 직접 대응 미니게임!
+         · 진상 빈도 추가 하향(첫 등장 62→74초, 간격 50→62초, 동시 2명 Day6부터)
+         · 🪑 좌석(구역) 단계 확장·해금 — 1일차 기본 A열(1~5번) 5석만 오픈, 상점에서 B(₩25,000)·C(₩65,000)·D(₩120,000) 확장!
+         · 잠긴 구역은 어둡게 꺼진 톤 + '준비 중 · 확장 가능' 바닥 라벨/테이프 + COLLIDERS 유지 + 손님·주문·민원·빌런 스폰 0
    v5.4: 📱 화면 완전 고정 — 조이스틱/캔버스 드래그 때 iOS Safari 페이지 스크롤·바운스·핀치줌 100% 차단
          · touchmove 락(스크롤 가능한 모달/드로어 내부만 통과) · gesture/dblclick/contextmenu 차단 · 스크롤 가드
          · viewport minimum-scale=1.0 + maximum-scale=1.0 + user-scalable=no + viewport-fit=cover
@@ -217,7 +222,8 @@ const K = {
   WALLET: 'pcbang_wallet',        // v5: 누적 보유 자금(지갑)
   STAFF: 'pcbang_staff',          // v5: 고용한 직원 목록(쉼표 구분, 영구)
   BANNER: 'pcbang_banner',        // v5: 홍보 배너 업그레이드(0/1)
-  JOY: 'pcbang_joy_enabled'       // v5.1: 조이스틱 ON/OFF 선택 (기본 ON = '1')
+  JOY: 'pcbang_joy_enabled',      // v5.1: 조이스틱 ON/OFF 선택 (기본 ON = '1')
+  UNLOCK: 'pcbang_unlock'         // v5.5: 확장 해금한 좌석 구역(예: 'A,B,C')
 };
 
 /* ---------------------------------------------------------
@@ -405,6 +411,50 @@ function saveHired(h) {
   store.set(K.STAFF, ids.join(','));
   store.set(K.BANNER, h.banner ? '1' : '0');
 }
+
+/* ---------------------------------------------------------
+   v5.5: 🪑 좌석(구역) 단계 확장·해금 — 기본 A열(1~5번)만 오픈!
+   - 24석 손도면 배치·충돌(COLLIDERS)은 그대로, 잠긴 구역은 어둡게 꺼진 톤 + 바닥 라벨
+   - 상점 '🪑 좌석 확장' 탭에서 B열(₩25,000) · C열(₩65,000) · D열(₩120,000) 해금 (localStorage 영구 저장)
+   --------------------------------------------------------- */
+const SEAT_GROUPS = [
+  { id: 'A', name: 'A열', label: 'A열 · 기본 오픈', from: 1, to: 5, price: 0, ico: '🅰️',
+    desc: '1~5번 좌석 (5석) — 1일차부터 기본으로 열려 있어요!' },
+  { id: 'B', name: 'B열', label: 'B열 확장', from: 6, to: 10, price: 25000, ico: '🅱️',
+    desc: '+5석 (6~10번) — 왼쪽 존 앞줄까지 활짝 오픈! 네온 조명이 켜져요.' },
+  { id: 'C', name: 'C열', label: 'C열 확장', from: 11, to: 17, price: 65000, ico: '🅲',
+    desc: '+7석 (11~17번) — 오른쪽 존 절반 오픈! 손님이 더 많이 들어와요.' },
+  { id: 'D', name: 'D열', label: 'D열 확장', from: 18, to: 24, price: 120000, ico: '🅳',
+    desc: '+7석 (18~24번) — 전 좌석 24석 풀 오픈! 만석 PC방 완성!' }
+];
+const SEAT_GROUP_BY_ID = {};
+SEAT_GROUPS.forEach(function (g) { SEAT_GROUP_BY_ID[g.id] = g; });
+function seatGroupOf(seatId) {
+  for (let i = 0; i < SEAT_GROUPS.length; i++) { const g = SEAT_GROUPS[i]; if (seatId >= g.from && seatId <= g.to) return g; }
+  return SEAT_GROUPS[0];
+}
+const Unlock = {
+  state: { A: true, B: false, C: false, D: false },
+  load: function () {
+    const raw = store.getStr(K.UNLOCK, '');
+    const s = { A: true, B: false, C: false, D: false };
+    if (raw) raw.split(',').forEach(function (x) { x = x.trim().toUpperCase(); if (s.hasOwnProperty(x)) s[x] = true; });
+    s.A = true;
+    this.state = s;
+    return s;
+  },
+  save: function () {
+    const st = this.state;
+    const ids = ['A', 'B', 'C', 'D'].filter(function (k) { return !!st[k]; });
+    store.set(K.UNLOCK, ids.join(','));
+  },
+  isOpenGroup: function (gid) { return !!this.state[String(gid).toUpperCase()]; },
+  isOpen: function (seatId) { return !!this.state[seatGroupOf(seatId).id]; },
+  reset: function () { this.state = { A: true, B: false, C: false, D: false }; store.set(K.UNLOCK, 'A'); },
+  sig: function () { const st = this.state; return 'AB' + (st.B ? '1' : '0') + 'C' + (st.C ? '1' : '0') + 'D' + (st.D ? '1' : '0'); },
+  count: function () { let n = 0; for (let id = 1; id <= 24; id++) if (this.isOpen(id)) n++; return n; }
+};
+Unlock.load();
 
 /* ---------------------------------------------------------
    게임 데이터 (메뉴, 손님 외형/신분증) — v2 '이마을' R6 감성
@@ -627,11 +677,11 @@ function dayConfig(day) {
     orderWaitAfter: () => rnd(4.5, 9.5),
     stayMin: 95, stayMax: 145,            // 현실 95~145초 = 게임 48~72분 (평균 120초 = 1시간)
     eatTime: Math.max(4.0, 5.6 - (day - 1) * 0.15),
-    // v5.3: 화나는(샷건/진상) 손님 대폭 완화 — 간격 2배 이상 느리게 · 동시 상한 Day5부터 2명 · 진정 유예 +58%
-    angryFirst: Math.max(42, 62 - (day - 1) * 2.4),            // v5.2: Math.max(16, 28 - (day-1)*1.8)
-    angryInterval: Math.max(30, 50 - (day - 1) * 1.8),         // v5.2: Math.max(13, 24 - (day-1)*1.4)
-    angryDur: Math.max(13, 19 - (day - 1) * 0.7),              // v5.2: Math.max(8, 12 - (day-1)*0.6)
-    maxAngry: day >= 5 ? 2 : 1,                                // v5.2: day >= 3 ? 2 : 1
+    // v5.5: 진상(샷건+신규 빌런 5종) 빈도 추가 하향 — v5.3보다 약 19~24% 더 느리게 · 동시 2명은 Day6부터
+    angryFirst: Math.max(50, 74 - (day - 1) * 2.6),            // v5.3: Math.max(42, 62 - (day-1)*2.4) · Day1 74초
+    angryInterval: Math.max(38, 62 - (day - 1) * 2.0),         // v5.3: Math.max(30, 50 - (day-1)*1.8) · Day1 62초
+    angryDur: Math.max(13, 19 - (day - 1) * 0.7),              // v5.3과 동일 (대응 유예 13~19초)
+    maxAngry: day >= 6 ? 2 : 1,                                // v5.3: day >= 5 ? 2 : 1
     maxGuests: 3,
     idTime: Math.max(16, 26 - (day - 1) * 1.5),                // v5.2: Math.max(10, 16 - (day-1)*1.2) · +62.5%
     checkTime: Math.max(28, 42 - (day - 1) * 1.5),             // v5.2: Math.max(18, 26 - (day-1)*1.2) · +61.5%
@@ -2208,16 +2258,28 @@ function buildChar(look, opts) {
     });
     const waist = new T.Mesh(makeRoundedBoxGeometry(torsoW + 0.03, 0.05, torsoD + 0.03, 0.026, 2), apronDark);
     waist.position.set(0, LEG_H + U6 * 1.62, 0); g.add(waist);
-    const badgeText = opts.badgeText || '알바';
-    const bc = makeCanvas(192, 72);
-    const bg = bc.getContext('2d');
-    bg.fillStyle = '#fff3b0'; roundRectPath(bg, 2, 2, 188, 68, 14); bg.fill();
-    bg.fillStyle = '#5a2c00'; bg.font = '900 ' + (badgeText.length > 3 ? 34 : 42) + 'px "Jua", "Noto Sans CJK KR", sans-serif'; bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.fillText(badgeText, 96, 38);
-    badgeCanvas = bc;
-    const badgeTex = new T.CanvasTexture(bc);
-    badgeTex.encoding = T.sRGBEncoding;
-    const badge = new T.Mesh(new T.PlaneGeometry(0.24, 0.09), new T.MeshBasicMaterial({ map: badgeTex, transparent: true }));
-    badge.position.set(0, LEG_H + U6 * 1.25, U6 / 2 + 0.046); g.add(badge);
+    const badgeText = (opts.badgeText === null || opts.badgeText === '') ? null : (opts.badgeText || '알바');
+    if (badgeText) {
+      const bc = makeCanvas(192, 72);
+      const bg = bc.getContext('2d');
+      bg.fillStyle = '#fff3b0'; roundRectPath(bg, 2, 2, 188, 68, 14); bg.fill();
+      bg.fillStyle = '#5a2c00'; bg.font = '900 ' + (badgeText.length > 3 ? 34 : 42) + 'px "Jua", "Noto Sans CJK KR", sans-serif'; bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.fillText(badgeText, 96, 38);
+      badgeCanvas = bc;
+      const badgeTex = new T.CanvasTexture(bc);
+      badgeTex.encoding = T.sRGBEncoding;
+      const badge = new T.Mesh(new T.PlaneGeometry(0.24, 0.09), new T.MeshBasicMaterial({ map: badgeTex, transparent: true }));
+      badge.position.set(0, LEG_H + U6 * 1.25, U6 / 2 + 0.046); g.add(badge);
+    }
+  }
+  // v5.5: 꽃무늬 조끼 포인트 — 작은 꽃송이 블록(아줌마 외부 음식 빌런 등)
+  if (opts.flowers && opts.flowers.length) {
+    const fpos = [[-0.17, 0.98], [0.03, 1.02], [0.18, 0.92], [-0.05, 0.85], [-0.18, 0.77], [0.14, 0.75]];
+    for (let fi = 0; fi < fpos.length; fi++) {
+      const fcol = opts.flowers[fi % opts.flowers.length];
+      const fm = new T.Mesh(makeRoundedBoxGeometry(0.08, 0.08, 0.024, 0.022, 2), basic(fcol));
+      fm.position.set(fpos[fi][0], fpos[fi][1], U6 / 2 + 0.075);
+      g.add(fm);
+    }
   }
 
   // 부드러운 접촉 그림자(Blob shadow) + 소프트 섀도 캐스터
@@ -2276,6 +2338,40 @@ function sharedBasic(key, color, opts) { if (!BMAT[key]) BMAT[key] = basic(color
 const MON_TEX = [], MON_MAT = [];
 function monTex(i) { i = ((i % 4) + 4) % 4; if (!MON_TEX[i]) MON_TEX[i] = monitorTexture(i); return MON_TEX[i]; }
 function monMat(i) { i = ((i % 4) + 4) % 4; if (!MON_MAT[i]) MON_MAT[i] = new T.MeshBasicMaterial({ map: monTex(i) }); return MON_MAT[i]; }
+
+/* v5.5: 잠긴 좌석 바닥 라벨 텍스처 — 노란/검정 테이프 + 자물쇠 그림 + '준비 중 · 확장 가능' (이모지 폰트 의존 없음) */
+let _seatLockLabelTex = null;
+function seatLockLabelTexture() {
+  if (_seatLockLabelTex) return _seatLockLabelTex;
+  _seatLockLabelTex = canvasTexture(512, 128, function (g, W, H) {
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = 'rgba(6,8,20,0.92)';
+    roundRectPath(g, 4, 4, W - 8, H - 8, 22); g.fill();
+    // 위/아래 노란-검정 위험 테이프
+    for (let row = 0; row < 2; row++) {
+      const y = row === 0 ? 8 : H - 22;
+      g.save(); g.beginPath(); g.rect(14, y, W - 28, 14); g.clip();
+      g.fillStyle = '#ffd23f'; g.fillRect(0, y, W, 14);
+      g.fillStyle = '#141414';
+      for (let x = -20; x < W + 20; x += 28) {
+        g.beginPath(); g.moveTo(x, y + 14); g.lineTo(x + 12, y); g.lineTo(x + 26, y); g.lineTo(x + 14, y + 14); g.closePath(); g.fill();
+      }
+      g.restore();
+    }
+    // 자물쇠 그림
+    g.strokeStyle = '#ffd23f'; g.lineWidth = 8; g.lineCap = 'round';
+    g.beginPath(); g.arc(70, 58, 17, Math.PI, 0); g.stroke();
+    g.fillStyle = '#ffd23f'; roundRectPath(g, 44, 56, 52, 40, 8); g.fill();
+    g.fillStyle = '#1a1608'; g.beginPath(); g.arc(70, 74, 6, 0, Math.PI * 2); g.fill();
+    g.fillRect(67, 76, 6, 12);
+    // 텍스트
+    g.fillStyle = '#ffe9a0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '900 42px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif';
+    g.fillText('준비 중 · 확장 가능', 320, 66);
+    g.strokeStyle = 'rgba(255,210,63,0.55)'; g.lineWidth = 3; roundRectPath(g, 5, 5, W - 10, H - 10, 21); g.stroke();
+  });
+  return _seatLockLabelTex;
+}
 
 /* v4: 20석 — 5석씩 4줄(1~5, 6~10, 11~15, 16~20).
    반복 부품은 공유 지오메트리+인스턴싱(InstancedMesh)으로 최소 드로우콜/메모리 */
@@ -2349,13 +2445,34 @@ function buildSeat(id) {
   monGlow.position.set(0, 0, 0.03); mon.add(monGlow);
   seat.monGlowMat = monGlowMat;
   seat.texA = monTex(texAi).image; seat.texB = monTex(texBi).image;
+  seat.mon = mon;
 
   // ---- 좌석 번호 네온 플레이트 (책상 앞면, 카메라 쪽) ----
   const numTex = textPlateTexture(String(id), side < 0 ? '#ff5ab8' : '#4feaff', { w: 192, h: 192, size: 0.62, r: 34 });
   seat.numTex = numTex.image;
   const numMat = new T.MeshBasicMaterial({ map: numTex, transparent: true });
-  addPlane(scene, 0.38, 0.38, numMat, x, 0.42, dz + 0.407);
-  W.neonMats.push({ mat: numMat, phase: id * 0.7 });
+  seat.numMat = numMat;
+  seat.numMesh = addPlane(scene, 0.38, 0.38, numMat, x, 0.42, dz + 0.407);
+  W.neonMats.push({ mat: numMat, phase: id * 0.7, seatId: id });
+
+  // ---- v5.5: 잠긴 좌석(확장 전) 연출 — 어두운 커버 2개 + 바닥 '준비 중 · 확장 가능' 라벨/테이프 (기본 숨김) ----
+  const coverMat = new T.MeshBasicMaterial({ color: 0x02030a, transparent: true, opacity: 0.74, depthWrite: false });
+  const lockCover = new T.Mesh(new T.BoxGeometry(1.98, 1.32, 1.04), coverMat);
+  lockCover.position.set(x, 0.72, dz); lockCover.visible = false; lockCover.userData.noShadow = true; scene.add(lockCover);
+  const lockCoverChair = new T.Mesh(new T.BoxGeometry(0.66, 1.56, 0.66), coverMat);
+  lockCoverChair.position.set(x, 0.80, z); lockCoverChair.visible = false; lockCoverChair.userData.noShadow = true; scene.add(lockCoverChair);
+  let lockLabel = null;
+  try {
+    const ltex = seatLockLabelTexture();
+    const lmat = new T.MeshBasicMaterial({ map: ltex, transparent: true, depthWrite: false });
+    lockLabel = new T.Mesh(new T.PlaneGeometry(1.86, 0.46), lmat);
+    lockLabel.rotation.x = -Math.PI / 2;
+    lockLabel.position.set(x, 0.038, z + L.serveOff);
+    lockLabel.visible = false; lockLabel.userData.noShadow = true;
+    scene.add(lockLabel);
+  } catch (e) { lockLabel = null; }
+  seat.lockCover = lockCover; seat.lockCoverChair = lockCoverChair; seat.lockLabel = lockLabel;
+  seat.locked = !Unlock.isOpen(id); seat._unlockFlashT = 0;
 
   // ---- 청소용 더러운 컵/그릇 (기본 숨김) ----
   const dirty = new T.Group(); scene.add(dirty);
@@ -2375,6 +2492,22 @@ function buildSeat(id) {
   seat.hit = addHitbox(scene, 1.84, 1.62, 1.9, x, 0.8, z - 0.55, { kind: 'seat', seatId: id });
   W.seats.push(seat);
   return seat;
+}
+
+/* v5.5: 좌석 잠금/해금 시각 상태 적용 (3D — 모니터 OFF·커버·바닥 라벨 / 2D는 seat.locked로 직접 그림) */
+function applySeatLockVisuals(seat) {
+  if (!seat) return;
+  const open = Unlock.isOpen(seat.id);
+  seat.locked = !open;
+  if (seat.mon) seat.mon.visible = open;
+  if (seat.lockCover) seat.lockCover.visible = !open;
+  if (seat.lockCoverChair) seat.lockCoverChair.visible = !open;
+  if (seat.lockLabel) seat.lockLabel.visible = !open;
+  if (!open) { try { seat.monGlowMat.opacity = 0; } catch (e) {} }
+}
+function applyAllSeatLocks() {
+  for (let i = 0; i < W.seats.length; i++) applySeatLockVisuals(W.seats[i]);
+  try { if (R2D) R2D.staticKey = ''; } catch (e) {}
 }
 
 function makeDishMesh(item) {
@@ -2742,7 +2875,8 @@ function setBubble(id, opts) {
     b.barEl = b.el.querySelector('.b-bar i');
     b.urgentEl = b.el.querySelector('.b-ring');
     b.ringPct = -1; b.barPct = -1; b.dotsOn = -1;
-    if (opts.html.indexOf('b-ring') >= 0) { b.bw = 56; b.bh = 86; }
+    if (opts.html.indexOf('b-say') >= 0) { b.bw = 204; b.bh = 82; }
+    else if (opts.html.indexOf('b-ring') >= 0) { b.bw = 56; b.bh = 86; }
     else if (opts.html.indexOf('b-chip') >= 0) { b.bw = 86; b.bh = 34; }
     else if (opts.html.indexOf('b-float') >= 0) { b.bw = 46; b.bh = 78; }
     else { b.bw = 70; b.bh = 36; }
@@ -3276,7 +3410,7 @@ const S = {
   orders: [],
   guests: [],
   leavers: [],
-  angries: 0,
+  angries: 0, villainBag: [], shopTab: 'staff',
   calmSeatId: null,
   idGuest: null, idTimer: 0, idMax: 0, idTimedOut: false,
   endReason: '',
@@ -3289,7 +3423,7 @@ const S = {
   staff: [], complaints: [], complainSeq: 0, posNewT: 0
 };
 function freshStats() {
-  return { served: 0, tips: 0, comboBonus: 0, cookBonus: 0, perfectCooks: 0, idChecks: 0, idCorrect: 0, idWrong: 0, wrongPass: 0, calmed: 0, calmMissed: 0, cleaned: 0, orderLost: 0, guests: 0,
+  return { served: 0, tips: 0, comboBonus: 0, cookBonus: 0, perfectCooks: 0, idChecks: 0, idCorrect: 0, idWrong: 0, wrongPass: 0, calmed: 0, calmMissed: 0, villains: 0, cleaned: 0, orderLost: 0, guests: 0,
     nightPass: 0, nightCut: 0, checkMissed: 0, nightBonus: 0, pcRev: 0, seatSec: 0, extraOrders: 0, leftEarly: 0,
     complaints: 0, complaintTip: 0, complaintMissed: 0, staffServed: 0, staffCooks: 0, mgrChecks: 0 };
 }
@@ -3302,6 +3436,7 @@ try { buildKitchen(); } catch (e) { bootErrors.push('kitchen:' + e.message); }
 try { buildDrinks(); } catch (e) { bootErrors.push('drinks:' + e.message); }
 try { buildKiosk(); } catch (e) { bootErrors.push('kiosk:' + e.message); }
 try { for (let i = 1; i <= SEAT_TOTAL; i++) buildSeat(i); } catch (e) { bootErrors.push('seats:' + e.message); }
+try { applyAllSeatLocks(); } catch (e) { bootErrors.push('locks:' + e.message); }
 try { flushInstances(); } catch (e) { bootErrors.push('inst:' + e.message); }
 try { setupShadows(); } catch (e) { bootErrors.push('shadow:' + e.message); }
 
@@ -3326,7 +3461,11 @@ function clearAllEntities() {
     try { delete seat._claim; } catch (e) {}
     seat.dirtyGrp.visible = false;
     seat.monGlowMat.opacity = 0;
+    seat._unlockFlashT = 0;
+    hideVillainProps(seat);
   });
+  try { if (Vil.active) closeVillainModal(false); } catch (e) {}
+  S.angries = 0;
   // 문 앞 손님
   S.guests.forEach((g) => { if (g.group) scene.remove(g.group); });
   S.guests = [];
@@ -3486,7 +3625,7 @@ function trySeatPassedGuests() {
   while (guard++ < 6) {
     const idx = S.guests.findIndex((g) => g.state === 'passed');
     if (idx < 0) break;
-    const seat = S.seats.find((s) => s.state === 'empty');
+    const seat = S.seats.find((s) => s.state === 'empty' && Unlock.isOpen(s.id));
     if (!seat) break;
     const g = S.guests[idx];
     S.guests.splice(idx, 1);
@@ -3534,7 +3673,8 @@ function startLeaving(seat, reason) {
   seat.dirtyGrp.visible = true;
   seat.order = null;
   c.state = 'leaving';
-  c.angry = null;
+  if (c.angry) { c.angry = null; S.angries = Math.max(0, S.angries - 1); }
+  if (c.villain) { c.villain = null; S.angries = Math.max(0, S.angries - 1); hideVillainProps(seat); try { if (Vil.active && Vil.seat === seat) closeVillainModal(false); } catch (e) {} }
   c.check = null;
   setCharFace(c, 'normal');
   c.path = findPath(c.x, c.z, 0, 8.35);
@@ -3574,7 +3714,7 @@ function posQueue() {
 /* ---------- 손님 민원 접수 ---------- */
 function issueComplaint(seat) {
   const c = seat.customer;
-  if (!c || c.angry || seat.complaint) return null;
+  if (!c || c.angry || c.villain || seat.complaint) return null;
   const def = pick(COMPLAINTS);
   const label = (typeof def.label === 'function') ? def.label() : def.label;
   const comp = {
@@ -3599,7 +3739,7 @@ function resolveComplaint(cid, by, opts) {
   const comp = S.complaints.find(function (c) { return c.id === cid && c.status === 'queued'; });
   if (!comp) return false;
   const seat = S.seats[comp.seatId - 1];
-  if (!seat || !seat.customer || seat.customer.angry) {
+  if (!seat || !seat.customer || seat.customer.angry || seat.customer.villain) {
     comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; dropComplaintItem(comp); return false;
   }
   comp.status = 'done';
@@ -3831,24 +3971,54 @@ function updateShiftScaleLabel() {
   if (el) el.textContent = '⏱ 2분 = 1시간 · PC 이용료 ₩' + Math.round(S.cfg.pcRatePerHour).toLocaleString('en-US') + '/h' + (S.pcBoost ? ' · 📣 +33%' : '');
 }
 
-/* ---------- 상점 UI ---------- */
+/* ---------- 상점 UI (v5.5: 🧑‍💼 직원 고용 탭 + 🪑 좌석 확장 탭) ---------- */
+function shopTabSet(tab) {
+  S.shopTab = (tab === 'extend') ? 'extend' : 'staff';
+  const ts = $('shop-tab-staff'), te = $('shop-tab-extend');
+  if (ts) ts.classList.toggle('on', S.shopTab === 'staff');
+  if (te) te.classList.toggle('on', S.shopTab === 'extend');
+  renderShop();
+}
 function renderShop() {
   S.wallet = Wallet.get();
   const wv = $('shop-wallet-val'); if (wv) wv.textContent = fmtWon(S.wallet);
+  const ts = $('shop-tab-staff'), te = $('shop-tab-extend');
+  if (ts) ts.classList.toggle('on', S.shopTab !== 'extend');
+  if (te) te.classList.toggle('on', S.shopTab === 'extend');
   const list = $('shop-list'); if (!list) return;
   let html = '';
-  SHOP.forEach(function (def) {
-    const owned = !!S.hired[def.id];
-    const lack = Math.max(0, def.price - S.wallet);
-    html += '<div class="shop-item' + (owned ? ' owned' : '') + '" data-id="' + def.id + '">' +
-      '<div class="si-ico">' + def.icon + '</div>' +
-      '<div class="si-main"><div class="si-name">' + def.name + (owned ? ' <span class="si-owned">' + (def.role === 'upgrade' ? '적용중 ✓' : '고용중 ✓') + '</span>' : '') + '</div>' +
-      '<div class="si-desc">' + def.desc + '</div>' +
-      (owned ? '' : (lack > 0 ? '<div class="si-lack" data-lack="' + def.id + '">₩' + lack.toLocaleString('en-US') + ' 더 필요</div>' : '<div class="si-ok">지금 바로 고용 가능!</div>')) +
-      '</div>' +
-      '<button class="si-buy' + (owned ? ' owned' : '') + '" type="button" data-buy="' + def.id + '"' + (owned ? ' disabled' : '') + '>' + (owned ? (def.role === 'upgrade' ? '적용중' : '출근중') : '₩' + def.price.toLocaleString('en-US')) + '</button>' +
-      '</div>';
-  });
+  if (S.shopTab === 'extend') {
+    // v5.5: 🪑 좌석(구역) 확장·해금 — A열 기본 오픈, B/C/D열 확장
+    SEAT_GROUPS.forEach(function (g) {
+      const open = Unlock.isOpenGroup(g.id);
+      const isBase = g.price <= 0;
+      const lack = Math.max(0, g.price - S.wallet);
+      const seatsTxt = g.from === g.to ? (g.from + '번') : (g.from + '~' + g.to + '번');
+      const cnt = g.to - g.from + 1;
+      html += '<div class="shop-item seat-group' + (open ? ' owned' : '') + '" data-group="' + g.id + '">' +
+        '<div class="si-ico">' + (open ? '🪑' : '🔒') + '</div>' +
+        '<div class="si-main"><div class="si-name">' + g.ico + ' ' + g.label + ' <small class="sg-range">' + seatsTxt + ' · ' + cnt + '석</small>' + (open ? ' <span class="si-owned">' + (isBase ? '기본 오픈 ✓' : '오픈 완료 ✓') + '</span>' : '') + '</div>' +
+        '<div class="si-desc">' + g.desc + '</div>' +
+        (open ? '' : (lack > 0 ? '<div class="si-lack">₩' + lack.toLocaleString('en-US') + ' 더 필요</div>' : '<div class="si-ok">지금 바로 확장 가능!</div>')) +
+        '</div>' +
+        '<button class="si-buy' + (open ? ' owned' : '') + '" type="button" data-extend="' + g.id + '"' + (open ? ' disabled' : '') + '>' + (open ? '오픈됨' : '₩' + g.price.toLocaleString('en-US')) + '</button>' +
+        '</div>';
+    });
+    html += '<div class="shop-ext-note">🪑 현재 오픈 좌석 <b>' + Unlock.count() + ' / 24석</b> · 잠긴 구역은 손님·주문·민원·빌런이 스폰되지 않아요!</div>';
+  } else {
+    SHOP.forEach(function (def) {
+      const owned = !!S.hired[def.id];
+      const lack = Math.max(0, def.price - S.wallet);
+      html += '<div class="shop-item' + (owned ? ' owned' : '') + '" data-id="' + def.id + '">' +
+        '<div class="si-ico">' + def.icon + '</div>' +
+        '<div class="si-main"><div class="si-name">' + def.name + (owned ? ' <span class="si-owned">' + (def.role === 'upgrade' ? '적용중 ✓' : '고용중 ✓') + '</span>' : '') + '</div>' +
+        '<div class="si-desc">' + def.desc + '</div>' +
+        (owned ? '' : (lack > 0 ? '<div class="si-lack" data-lack="' + def.id + '">₩' + lack.toLocaleString('en-US') + ' 더 필요</div>' : '<div class="si-ok">지금 바로 고용 가능!</div>')) +
+        '</div>' +
+        '<button class="si-buy' + (owned ? ' owned' : '') + '" type="button" data-buy="' + def.id + '"' + (owned ? ' disabled' : '') + '>' + (owned ? (def.role === 'upgrade' ? '적용중' : '출근중') : '₩' + def.price.toLocaleString('en-US')) + '</button>' +
+        '</div>';
+    });
+  }
   list.innerHTML = html;
 }
 function openShop() {
@@ -3859,6 +4029,38 @@ function openShop() {
   renderShop();
   if (shopModalEl) shopModalEl.classList.remove('hidden');
   try { Sound.ui(); } catch (e) {}
+}
+/* v5.5: 🪑 좌석 구역 확장 구매 — 지갑 차감 → localStorage 저장 → 즉시 해금(네온 켜짐 연출!) */
+function buySeatGroup(gid) {
+  gid = String(gid).toUpperCase();
+  const g = SEAT_GROUP_BY_ID[gid];
+  if (!g) return false;
+  if (g.price <= 0 || Unlock.isOpenGroup(gid)) { toast('이미 오픈한 좌석 구역이에요!', '', 1000); return false; }
+  const cur = Wallet.get();
+  if (cur < g.price) {
+    toast('💸 앗! ₩' + (g.price - cur).toLocaleString('en-US') + ' 더 필요해요!', 'bad', 1500);
+    try { Sound.buzz(); } catch (e) {}
+    renderShop();
+    return false;
+  }
+  Wallet.spend(g.price);
+  Unlock.state[gid] = true;
+  Unlock.save();
+  applyAllSeatLocks();
+  S.wallet = Wallet.get(); _posWalletShown = -1;
+  try { Sound.hire(); Sound.fanfare(); Sound.coin(); } catch (e) {}
+  flash('gold', 0.75);
+  // 해금되는 순간 — 새 좌석 모니터에 시안 네온이 차례로 켜지는 연출 + 효과음
+  for (let id = g.from; id <= g.to; id++) {
+    const seat = W.seats[id - 1];
+    if (!seat) continue;
+    seat._unlockFlashT = 1.8;
+    try { spawnFloat('✨ 오픈!', [seat.x, 1.55, seat.z], '#7dffc4', 1.2); } catch (e) {}
+  }
+  try { toast('🎉 ' + g.label + ' 완료! ' + g.from + '~' + g.to + '번 ' + (g.to - g.from + 1) + '석이 활짝 열렸어요! (오픈 좌석 ' + Unlock.count() + '/24)', 'gold', 2400); } catch (e) {}
+  renderShop(); updatePosUi();
+  if (S.mode === 'title') refreshTitleStats();
+  return true;
 }
 function closeShop() {
   if (S.modal === 'shop') S.modal = null;
@@ -3958,7 +4160,7 @@ function cleanerPickJob(st) {
   }
   if (!st.carry && !alba.carry) {
     const o = S.orders.find(function (x) { return x.status === 'ready' && x.traySlot >= 0 && (!x._claim || x._claim === st.defId); });
-    if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seat.order === o && seat.state === 'waiting') return { type: 'deliver', order: o, seat: seat }; }
+    if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seat.order === o && seat.state === 'waiting' && seat.customer && !seat.customer.villain && !seat.customer.angry) return { type: 'deliver', order: o, seat: seat }; }
   }
   if (!st.carry) {
     const comp = S.complaints.find(function (c) { return c.status === 'queued' && (!c._claim || c._claim === st.defId); });
@@ -4323,6 +4525,16 @@ function seatTap(seat) {
   // v5.2: 좌석 탭·버블 탭·상황 버튼 공용 — 가까이 있을 때만 바로 상호작용 (자동 걷기 없음!)
   if (S.mode !== 'playing' || S.modal || !seat) return;
   const c = seat.customer;
+  // v5.5: 잠긴 좌석(확장 전) — 안내만
+  if (seat.locked && !c) { toast('🔒 ' + seat.id + '번 자리는 준비 중! 🏪 상점·확장에서 오픈하세요!', '', 1400); return; }
+  // v5.5: 잼민이 뛰어 다니기 빌런 — 좌석이 아니라 '지금 뛰고 있는 잼민이'에게 가까이 가야 제지!
+  if (c && c.villain && c.villain.kind === 'running_kid') {
+    if (c.villain.state === 'returning') { toast('😅 잼민이가 자리로 돌아가는 중!', '', 900); return; }
+    if (albaDist(c.x, c.z) > INTERACT_R + 0.3) { toast('🏃 뛰어다니는 잼민이에게 가까이 가서 🛑 제지!', '', 1100); return; }
+    try { Sound.unlock(); Sound.tap(); } catch (e) {}
+    openVillainModal(seat);
+    return;
+  }
   if (albaDist(seat.sx, seat.sz) > INTERACT_R) {
     toast('🚶 ' + seat.id + '번석까지 가까이 걸어가세요!', '', 900);
     return;
@@ -4390,21 +4602,385 @@ function failSeatCheck(seat) {
 }
 
 /* ---------------------------------------------------------
-   진상 (샷건) 손님
+   진상(샷건) + v5.5 신규 진상 빌런 5종 — 진상 타이머마다 순환 등장!
+   - angry        : 기존 샷건 진상 (콕콕 3번 진정)
+   - outside_food : 아줌마 외부 음식 빌런 — 파마머리/꽃무늬 조끼, 책상 위 반찬통·보온병·김밥
+   - dirty_kb     : 키보드 난장판 빌런 — 라면 국물·부스러기·빠진 키캡
+   - game_tilt    : 게임 데타 빌런 — 책상 쾅쾅, 초록 진정 존 타이밍 2회
+   - adult_tab    : 유해 사이트 빌런 — PG 안전 두꺼운 회색/핑크 픽셀 모자이크 + 🚨 경고
+   - running_kid  : 잼민이 뛰어 다니기 빌런 — 작은 체형 R6가 COLLIDERS 지키며 통로 질주!
+   각 빌런은 전용 말풍선(대사) + 직접 대응 미니게임 모달(#villain-modal)을 가진다.
    --------------------------------------------------------- */
-function trySpawnAngry() {
-  if (S.mode !== 'playing') return;
-  if (S.angries >= S.cfg.maxAngry) return;
-  const candidates = S.seats.filter((s) => s.customer && !s.customer.angry && !(s.customer.check && !s.customer.check.done) && (s.state === 'seated' || s.state === 'ordering' || s.state === 'waiting'));
-  if (candidates.length === 0) return;
+const VILLAIN_DEFS = {
+  angry: { icon: '💢', name: '샷건 진상', short: '탭해서 진정!', quote: '아 진짜!! 게임 왜 이래!!', successShort: '진정 완료' },
+  outside_food: { icon: '🍱', name: '아줌마 외부 음식 빌런', short: '외부음식!', quote: '외부음식 안돼요? 집에서 싸온 건데~', successShort: '정중히 안내 완료', stamp: '정중히 안내 완료!', rsub: '“죄송하지만 외부 음식은 반입 금지예요~” · 보너스 +₩2,000' },
+  dirty_kb: { icon: '⌨️', name: '키보드 난장판 빌런', short: '키보드 난장판!', quote: '어? 키보드에 국물 좀 흘렸네~', successShort: '말끔 정리 완료', stamp: '말끔 정리 완료!', rsub: '“다음엔 조심해서 드세요~” · 보너스 +₩2,000' },
+  game_tilt: { icon: '🎮', name: '게임 데타 빌런', short: '게임 데타!', quote: '아 데타! 우리 팀 뭐하냐고!!', successShort: '진정 완료', stamp: '멘탈 케어 완료!', rsub: '“진정하시고 서비스 드릴게요!” · 보너스 +₩2,000' },
+  adult_tab: { icon: '🚨', name: '유해 사이트 빌런', short: '유해 사이트!', quote: '어... 아무것도 안 봤습니다!', successShort: '차단 완료 · 경고 1회', stamp: '차단 완료!', rsub: '경고 1회! · 보너스 +₩2,000' },
+  running_kid: { icon: '🏃', name: '잼민이 뛰어 다니기 빌런', short: '잼민이 질주!', quote: '우와아아! 뛰는 게 재밌어!', successShort: '제지 성공', stamp: '제지 성공!', rsub: '“PC방에선 걸어 다녀요!” · 보너스 +₩2,000' }
+};
+const VILLAIN_ORDER = ['angry', 'outside_food', 'dirty_kb', 'game_tilt', 'adult_tab', 'running_kid'];
+function nextVillainKind() {
+  if (!S.villainBag || !S.villainBag.length) {
+    S.villainBag = VILLAIN_ORDER.slice();
+    for (let i = S.villainBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = S.villainBag[i]; S.villainBag[i] = S.villainBag[j]; S.villainBag[j] = t;
+    }
+  }
+  return S.villainBag.pop();
+}
+// 아줌마 외부 음식 빌런 — 파마머리(회색 웨이브) + 꽃무늬 조끼(핑크) R6 룩
+const AJUMMA_LOOK = { skin: '#F2C98A', hairStyle: 'wave', hairHex: '#8d8f9c', hairName: '회색', capHex: null, capName: null, glasses: 'none', beard: 'none', mole: 'cheekL', eyes: 'droopy', brow: 'raised', mouth: 'smirk', shirtHex: '#e0559a', pantsHex: '#5a3a22' };
+const AJUMMA_FLOWERS = ['#ffe14d', '#7dffc4', '#ffffff', '#ffb347'];
+const KID_SCALE = 0.62;
+
+// 잼민이 질주 웨이포인트 — 행 뒤 가로 통로 + 세로 통로 + 로비 (COLLIDERS에서 circleFree로 검증된 곳만!)
+const KID_WAYPOINTS = (function () {
+  const pts = [];
+  try {
+    for (let r = 0; r < L.rowZ.length; r++) {
+      const z = L.rowZ[r] + L.serveOff;
+      [-3.44, -0.19, 3.25, -5.35, 5.35, -1.2, 1.2].forEach(function (x) { if (circleFree(x, z, 0.28)) pts.push({ x: x, z: z }); });
+    }
+    [[-4.6, 9.7], [-1.0, 8.4], [-2.4, 6.6], [-0.9, 2.4], [0.2, 1.6], [1.0, -9.2], [3.2, 9.9]].forEach(function (p) { if (circleFree(p[0], p[1], 0.28)) pts.push({ x: p[0], z: p[1] }); });
+  } catch (e) {}
+  return pts;
+})();
+
+function newVillainCandidates() {
+  const out = [];
+  for (let i = 0; i < W.seats.length; i++) {
+    const st = W.seats[i], c = st.customer;
+    if (!c || !Unlock.isOpen(st.id)) continue;        // v5.5: 잠긴 구역엔 절대 스폰 0!
+    if (c.angry || c.villain) continue;
+    if (c.check && !c.check.done) continue;
+    if (st.complaint && st.complaint.status === 'queued') continue;
+    if (!(st.state === 'seated' || st.state === 'ordering' || st.state === 'waiting')) continue;
+    out.push(st);
+  }
+  return out;
+}
+function trySpawnAngry(forceKind) {
+  if (S.mode !== 'playing') return null;
+  if (S.angries >= S.cfg.maxAngry) return null;
+  const candidates = newVillainCandidates();
+  if (candidates.length === 0) return null;
   const seat = pick(candidates);
-  const c = seat.customer;
-  c.angry = { t: S.cfg.angryDur, dur: S.cfg.angryDur, gauge: 0, max: 3, lastTap: 0 };
-  setCharFace(c, 'angry');
+  return spawnVillainAt(forceKind || nextVillainKind(), seat);
+}
+
+/* ---- 빌런 전용 3D 소품: 좌석별 1회 생성 후 kind별 표시/숨김 ---- */
+let _mosaicTex = null;
+function mosaicWarningTexture() {
+  if (_mosaicTex) return _mosaicTex;
+  _mosaicTex = canvasTexture(256, 160, function (g, W2, H2) {
+    g.fillStyle = '#140c1c'; g.fillRect(0, 0, W2, H2);
+    // 두꺼운 회색/핑크 픽셀 모자이크 — 추상 블록만! (사람·형상·선정적 요소 0, PG 안전 코믹 연출)
+    const cols = ['#8d919e', '#b7bac6', '#5c6070', '#ff8fd0', '#ffc1e6', '#d9539f', '#6f7380', '#e6e8f0'];
+    const cell = 16;
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 16; x++) {
+      const h = (x * 7 + y * 13 + (x ^ y)) & 7;
+      g.fillStyle = cols[(h + ((x + y) % 2) * 3) % cols.length];
+      g.fillRect(x * cell + 1, 24 + y * cell + 1, cell - 2, cell - 2);
+    }
+    // 상단 경고 배지 (노란 삼각형 + 텍스트)
+    g.fillStyle = '#d8192e'; g.fillRect(0, 0, W2, 23);
+    g.fillStyle = '#ffe14d'; g.beginPath(); g.moveTo(15, 3); g.lineTo(26, 20); g.lineTo(4, 20); g.closePath(); g.fill();
+    g.fillStyle = '#7a0a14'; g.font = '900 15px "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 15, 15);
+    g.fillStyle = '#ffffff'; g.font = '900 16px "Jua", "Noto Sans CJK KR", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('유해 사이트 감지!', 142, 12);
+    g.strokeStyle = '#ffe14d'; g.lineWidth = 4; g.strokeRect(2, 24, 252, 98);
+    g.fillStyle = '#2a0a18'; g.fillRect(0, 122, W2, 38);
+    g.fillStyle = '#ffb3d1'; g.font = '900 20px "Jua", "Noto Sans CJK KR", sans-serif';
+    g.fillText('X  강제 종료 필요', 128, 142);
+  });
+  return _mosaicTex;
+}
+function buildVillainProps(seat, kind) {
+  const grp = new T.Group();
+  const x = seat.x, dz = seat.z + L.deskOff, topY = 0.748;
+  if (kind === 'outside_food') {
+    // 책상 위 몰래 꺼낸 반찬통 · 보온병 · 김밥
+    addBox(grp, 0.21, 0.1, 0.15, 0x6b3a1a, x - 0.48, topY + 0.05, dz + 0.17);
+    addBox(grp, 0.23, 0.035, 0.17, 0xe0432a, x - 0.48, topY + 0.118, dz + 0.17);
+    addBox(grp, 0.09, 0.02, 0.09, 0xffe14d, x - 0.48, topY + 0.145, dz + 0.17, { basic: true });
+    addCyl(grp, 0.055, 0.06, 0.22, 0xcfd6e2, x + 0.03, topY + 0.11, dz + 0.11, { seg: 12 });
+    addCyl(grp, 0.05, 0.055, 0.055, 0xd94a8a, x + 0.03, topY + 0.248, dz + 0.11, { seg: 12 });
+    addCyl(grp, 0.05, 0.05, 0.2, 0x1f3a20, x + 0.5, topY + 0.055, dz + 0.17, { seg: 12 }).rotation.z = Math.PI / 2;
+    addCyl(grp, 0.036, 0.036, 0.21, 0xf2ead0, x + 0.5, topY + 0.055, dz + 0.17, { seg: 10 }).rotation.z = Math.PI / 2;
+    addCyl(grp, 0.02, 0.02, 0.222, 0xd94a2a, x + 0.5, topY + 0.055, dz + 0.17, { seg: 8 }).rotation.z = Math.PI / 2;
+  } else if (kind === 'dirty_kb') {
+    // 라면 국물 얼룩 + 과자 부스러기 + 빠진 키캡 2개(핑크 빈 자리)
+    const spill = new T.Mesh(new T.CircleGeometry(0.25, 20), new T.MeshBasicMaterial({ color: 0xb5651d, transparent: true, opacity: 0.85 }));
+    spill.rotation.x = -Math.PI / 2; spill.scale.set(1.25, 0.7, 1); spill.position.set(x - 0.06, topY + 0.012, dz + 0.15); spill.userData.noShadow = true; grp.add(spill);
+    const spill2 = new T.Mesh(new T.CircleGeometry(0.11, 16), new T.MeshBasicMaterial({ color: 0xd98a2e, transparent: true, opacity: 0.9 }));
+    spill2.rotation.x = -Math.PI / 2; spill2.position.set(x + 0.26, topY + 0.014, dz + 0.24); spill2.userData.noShadow = true; grp.add(spill2);
+    for (let i = 0; i < 10; i++) {
+      const cx = x - 0.62 + ((i * 37) % 100) / 100 * 1.15, cz = dz + 0.05 + ((i * 53) % 100) / 100 * 0.32;
+      addBox(grp, 0.045, 0.026, 0.045, i % 2 ? 0xe8b34a : 0xd9932e, cx, topY + 0.018, cz);
+    }
+    addBox(grp, 0.075, 0.014, 0.075, 0xff3ea5, x - 0.19, topY + 0.02, dz + 0.2, { basic: true, opacity: 0.95 });
+    addBox(grp, 0.075, 0.014, 0.075, 0xff3ea5, x + 0.16, topY + 0.02, dz + 0.2, { basic: true, opacity: 0.95 });
+  } else if (kind === 'adult_tab') {
+    // 모니터 앞 모자이크 경고 오버레이 (선정적 이미지·문구 절대 없음 — 추상 픽셀 블록만)
+    const mat = new T.MeshBasicMaterial({ map: new T.CanvasTexture(mosaicWarningTexture()), transparent: true, depthWrite: false });
+    try { mat.map.encoding = T.sRGBEncoding; } catch (e) {}
+    const plane = new T.Mesh(new T.PlaneGeometry(0.94, 0.54), mat);
+    plane.position.set(x, 1.17, dz - 0.19);
+    plane.rotation.x = -0.1;
+    plane.userData.noShadow = true;
+    grp.add(plane);
+  }
+  grp.visible = false;
+  return grp;
+}
+function showVillainProps(seat, kind) {
+  try {
+    if (!seat._vprops) seat._vprops = {};
+    if (!seat._vprops[kind]) { seat._vprops[kind] = buildVillainProps(seat, kind); scene.add(seat._vprops[kind]); }
+    Object.keys(seat._vprops).forEach(function (k) { if (seat._vprops[k]) seat._vprops[k].visible = (k === kind); });
+  } catch (e) {}
+}
+function hideVillainProps(seat) {
+  if (!seat || !seat._vprops) return;
+  try { Object.keys(seat._vprops).forEach(function (k) { if (seat._vprops[k]) seat._vprops[k].visible = false; }); } catch (e) {}
+}
+
+/* ---- 아줌마 R6 캐릭터로 교체 (파마머리 + 꽃무늬 조끼) ---- */
+function swapCustomerChar(seat, c, look, opts) {
+  try {
+    if (c.group && c.group.parent) c.group.parent.remove(c.group);
+    const nl = cloneLook(look);
+    nl.shirtHex = look.shirtHex; nl.pantsHex = look.pantsHex;
+    const g = buildChar(nl, opts || {});
+    scene.add(g);
+    c.look = nl; c.group = g; c.refs = g.userData.refs;
+    poseSeated(c, seat);
+  } catch (e) {}
+}
+
+/* ---- 빌런 스폰 (kind별 연출 + 말풍선 대사용 quoteT) ---- */
+function spawnVillainAt(kind, seat) {
+  const c = seat && seat.customer;
+  if (!c) return null;
+  if (!VILLAIN_DEFS[kind]) kind = 'angry';
+  const def = VILLAIN_DEFS[kind];
+  const dur = S.cfg.angryDur;
+  S.stats.villains = (S.stats.villains || 0) + 1;
   S.angries++;
-  Sound.slam(); shakeStage(); flash('red', 0.75);
-  toast('💢 ' + seat.id + '번석 손님이 키보드를 탕탕!!', 'bad', 1500);
-  spawnFloat('쾅!', seatOrderPos(seat), '#ff7b88', 0.9);
+  if (kind === 'angry') {
+    c.angry = { t: dur, dur: dur, gauge: 0, max: 3, lastTap: 0 };
+    setCharFace(c, 'angry');
+    Sound.slam(); shakeStage(); flash('red', 0.75);
+    toast('💢 ' + seat.id + '번석 손님이 키보드를 탕탕!!', 'bad', 1500);
+    spawnFloat('쾅!', seatOrderPos(seat), '#ff7b88', 0.9);
+    return { kind: kind, seatId: seat.id };
+  }
+  const v = { kind: kind, t: dur, dur: dur, quoteT: 4.4, state: 'active', seatId: seat.id };
+  c.villain = v;
+  if (kind === 'outside_food') {
+    swapCustomerChar(seat, c, AJUMMA_LOOK, { apronHex: 0xd94a8a, badgeText: null, flowers: AJUMMA_FLOWERS });
+    // 아줌마는 자리에서 벌떡 일어나 옆 통로에 서서 반찬통을 흔들며 항의! (꽃무늬 조끼·파마머리·화난 표정이 한눈에)
+    const ajx = seat.x + (seat.x < -3.4 ? 1.62 : -1.62), ajz = seat.z + 0.35;
+    let ap = circleFree(ajx, ajz, 0.26) ? { x: ajx, z: ajz } : { x: seat.sx, z: seat.sz };
+    v.homeX = ap.x; v.homeZ = ap.z;
+    c.x = v.homeX; c.z = v.homeZ; c.yaw = 0.15;
+    try { c.group.position.set(c.x, 0, c.z); c.group.rotation.y = 0.15; c.refs.legL.rotation.x = 0; c.refs.legR.rotation.x = 0; } catch (e) {}
+    setCharFace(c, 'angry');
+    showVillainProps(seat, 'outside_food');
+    Sound.slam(); shakeStage(); flash('red', 0.6);
+    toast('🍱 ' + seat.id + '번석 아줌마: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat('🍱 외부음식!', seatOrderPos(seat), '#ffb347', 0.95);
+  } else if (kind === 'dirty_kb') {
+    setCharFace(c, 'angry');
+    showVillainProps(seat, 'dirty_kb');
+    Sound.slam(); shakeStage(); flash('red', 0.6);
+    toast('⌨️ ' + seat.id + '번석: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat('🍜 국물!', seatOrderPos(seat), '#ffb347', 0.95);
+  } else if (kind === 'game_tilt') {
+    setCharFace(c, 'angry');
+    Sound.slam(); shakeStage(); flash('red', 0.75);
+    toast('🎮 ' + seat.id + '번석: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat('💥 쾅!', seatOrderPos(seat), '#ff7b88', 0.95);
+  } else if (kind === 'adult_tab') {
+    setCharFace(c, 'angry');
+    showVillainProps(seat, 'adult_tab');
+    Sound.alarm(); flash('red', 0.6);
+    toast('🚨 ' + seat.id + '번석: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat('🚨 유해 사이트 감지!', seatOrderPos(seat), '#ff7b88', 1.0);
+  } else if (kind === 'running_kid') {
+    // 작은 체형(키 축소 R6) 꼬마가 통로를 신나게 질주!
+    v.kidWp = null; v.kidRuns = 0;
+    c.x = seat.sx; c.z = seat.sz;
+    c.group.position.set(c.x, 0, c.z);
+    c.group.scale.setScalar(KID_SCALE);
+    try { c.refs.legL.rotation.x = 0; c.refs.legR.rotation.x = 0; c.refs.armL.rotation.x = 0; c.refs.armR.rotation.x = 0; } catch (e) {}
+    kidPickWaypoint(c, v);
+    Sound.doorBell(); flash('gold', 0.3);
+    toast('🏃 ' + seat.id + '번석 잼민이: “' + def.quote + '”', 'bad', 1900);
+    spawnFloat('🏃 우와아아!', [c.x, 1.15, c.z], '#ffe14d', 1.0);
+  }
+  return { kind: kind, seatId: seat.id };
+}
+
+/* ---- 잼민이 웨이포인트 선택 + 경로 (COLLIDERS 준수) ---- */
+function kidPickWaypoint(c, v) {
+  const list = KID_WAYPOINTS;
+  if (!list.length) return;
+  let pickP = list[0];
+  for (let tries = 0; tries < 14; tries++) {
+    const p = list[Math.floor(Math.random() * list.length)];
+    if (!v.kidWp || dist2(p.x, p.z, v.kidWp.x, v.kidWp.z) > 2.4) { pickP = p; break; }
+  }
+  v.kidWp = pickP;
+  c.path = findPath(c.x, c.z, pickP.x, pickP.z);
+  if (!c.path || !c.path.length) c.path = [{ x: pickP.x, z: pickP.z }];
+  v.kidRuns = (v.kidRuns || 0) + 1;
+}
+
+/* ---- 빌런 대응 성공: 보상(진정 보너스 ₩2,000) + 콤보 +1 ---- */
+function villainSuccess(seat) {
+  const c = seat && seat.customer;
+  const v = c && c.villain;
+  if (!v) return false;
+  const def = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+  S.angries = Math.max(0, S.angries - 1);
+  S.stats.calmed++;
+  S.combo++;
+  S.maxCombo = Math.max(S.maxCombo, S.combo);
+  updateComboHud();
+  try { Sound.calmDone(); Sound.coin(); } catch (e) {}
+  flash('gold', 0.8);
+  const fx = (v.kind === 'running_kid') ? c.x : seat.x;
+  const fz = (v.kind === 'running_kid') ? c.z : seat.z;
+  spawnFloat('✨ ' + def.successShort + '!', [fx, (v.kind === 'running_kid' ? 1.45 : 1.95), fz], '#7dffc4', 1.25);
+  toast('🎉 ' + seat.id + '번 [' + def.name + '] 대응 성공! 보너스 +₩2,000 · 🔥 ' + S.combo + '콤보', 'gold', 1900);
+  hideVillainProps(seat);
+  if (v.kind === 'running_kid') {
+    v.state = 'returning'; v.t = 0;
+    c.path = findPath(c.x, c.z, seat.sx, seat.sz);
+    c.path.push({ x: seat.x, z: seat.z });
+    setCharFace(c, 'normal');
+    return true;
+  }
+  c.villain = null;
+  setCharFace(c, 'normal');
+  if (v.kind === 'outside_food') {   // 정중히 안내 후 다시 자리(모니터 쪽)로
+    try { c.x = seat.x; c.z = seat.z; c.yaw = Math.PI; c.group.position.set(seat.x, SEAT_Y, seat.z); poseSeated(c, seat); } catch (e) {}
+  }
+  if (v.kind === 'game_tilt' || v.kind === 'adult_tab') { try { seat.monGlowMat.opacity = 0; } catch (e) {} }
+  return true;
+}
+
+/* ---- 빌런 대응 실패 (시간 초과): 멘탈 -1 + 콤보 리셋 + 손님 퇴장 ---- */
+function villainFail(seat) {
+  const c = seat && seat.customer;
+  const v = c && c.villain;
+  if (!v) return;
+  const def = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+  S.angries = Math.max(0, S.angries - 1);
+  S.stats.calmMissed++;
+  S.combo = 0; updateComboHud();
+  try { if (Vil.active && Vil.seat === seat) closeVillainModal(false); } catch (e) {}
+  try { Sound.slam(); Sound.fail(); } catch (e) {}
+  shakeStage(); flash('red', 1);
+  toast('😱 ' + seat.id + '번 [' + def.name + '] 대응 실패! 멘탈 -1', 'bad', 1900);
+  c.villain = null;
+  hideVillainProps(seat);
+  try { if (c.group) c.group.scale.setScalar(1); } catch (e) {}
+  startLeaving(seat, 'villain');
+  loseMental(1);
+}
+
+/* ---- 매 프레임: 빌런 좌석 업데이트 (updateSeats에서 c.villain이면 여기로) ---- */
+function updateVillainSeat(seat, c, dt) {
+  const v = c.villain;
+  if (!v) return;
+  if (v.quoteT > 0) v.quoteT = Math.max(0, v.quoteT - dt);
+  const refs = c.refs;
+  if (v.kind === 'running_kid') {
+    if (v.state === 'returning') {
+      const done = moveWalker(c, dt, 2.5);
+      animateWalker(c, dt, !done);
+      // 마지막 의자 착석 구간(serve 지점 근처)은 입장 손님과 동일하게 직선 착석 — 그 전까지는 COLLIDERS 준수!
+      const nearHome = dist2(c.x, c.z, seat.sx, seat.sz) < 1.35;
+      if (!nearHome && !circleFree(c.x, c.z, 0.12)) { const q = resolveCircle(c.x, c.z, 0.14); c.x = q.x; c.z = q.z; c.group.position.set(c.x, 0, c.z); }
+      if (done) {
+        try { c.group.scale.setScalar(1); } catch (e) {}
+        c.villain = null;
+        setCharFace(c, 'normal');
+        poseSeated(c, seat);
+        S.kidPenetrationMax = S.kidPenetrationMax || 0;
+        spawnFloat('😅 다시 자리로~', [seat.x, 1.75, seat.z], '#9fe8ff', 1.0);
+      }
+      return;
+    }
+    // 통로 질주 중
+    v.t -= dt;
+    if (!v.kidWp || !c.path || !c.path.length) kidPickWaypoint(c, v);
+    let done = false;
+    try { done = moveWalker(c, dt, 2.65); animateWalker(c, dt, !done); } catch (e) {}
+    // COLLIDERS 단일 물리: 원-대-사각형 push-out (책상·가구 관통 0!)
+    if (!circleFree(c.x, c.z, 0.12)) {
+      const q = resolveCircle(c.x, c.z, 0.14);
+      c.x = q.x; c.z = q.z;
+      c.group.position.set(c.x, 0, c.z);
+    }
+    // 관통 계측(검증용): kid 중심이 어떤 COLLIDER 안에도 들어가지 않았는지
+    if (pointBlocked(c.x, c.z)) S.kidPenetrationMax = (S.kidPenetrationMax || 0) + 1;
+    if (done) kidPickWaypoint(c, v);
+    if (v.t <= 0) { villainFail(seat); return; }
+    return;
+  }
+  // 좌석 빌런 공통 — 대응 유예 타이머
+  v.t -= dt;
+  if (v.kind === 'outside_food') {
+    // 아줌마: 통로에 서서 알바 쪽을 바라보며 반찬통 흔들며 손사래
+    const w = Math.sin(S.tNow * 9);
+    refs.armR.rotation.x = -1.25 + w * 0.3; refs.armL.rotation.x = -0.35 - w * 0.12;
+    refs.armR.rotation.z = -0.15; refs.armL.rotation.z = 0.15;
+    refs.legL.rotation.x = 0; refs.legR.rotation.x = 0;
+    const dxa = alba.x - c.x, dza = alba.z - c.z;
+    const ty = (Math.hypot(dxa, dza) < 2.8 && dza > -0.3) ? Math.atan2(dxa, dza) : 0.15;
+    c.group.rotation.y = angleLerp(c.group.rotation.y, ty, Math.min(1, dt * 8));
+    c.group.position.set(c.x, Math.abs(Math.sin(S.tNow * 5)) * 0.025, c.z);
+  } else if (v.kind === 'dirty_kb') {
+    // 딴청 피우며 휘적휘적
+    const w = Math.sin(S.tNow * 5.5);
+    refs.armR.rotation.x = -0.75 + w * 0.45; refs.armL.rotation.x = -0.5 - w * 0.3;
+    if (refs.headGrp) refs.headGrp.rotation.y = Math.sin(S.tNow * 2.2) * 0.35;
+    c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 4)) * 0.012;
+  } else if (v.kind === 'game_tilt') {
+    // 책상 쾅쾅 + 몸 부르르
+    const slam = Math.abs(Math.sin(S.tNow * 19));
+    refs.armR.rotation.x = -0.5 - slam * 1.6; refs.armL.rotation.x = -0.5 - Math.abs(Math.cos(S.tNow * 19)) * 0.7;
+    c.group.position.x = seat.x + Math.sin(S.tNow * 46) * 0.025;
+    c.group.position.y = SEAT_Y;
+    try { seat.monGlowMat.color.setHex(0xff3040); seat.monGlowMat.opacity = 0.32 + Math.abs(Math.sin(S.tNow * 16)) * 0.5; } catch (e) {}
+  } else if (v.kind === 'adult_tab') {
+    // 모니터 모자이크 + 경고 깜빡임 — 당황해서 손 흔들기
+    const blink = 0.5 + 0.5 * Math.abs(Math.sin(S.tNow * 8));
+    try { seat.monGlowMat.color.setHex(0xff3ea5); seat.monGlowMat.opacity = 0.35 + blink * 0.45; } catch (e) {}
+    refs.armR.rotation.x = -1.0 + Math.sin(S.tNow * 11) * 0.25; refs.armL.rotation.x = -0.7;
+    c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 6)) * 0.02;
+  }
+  if (v.t <= 0) { villainFail(seat); return; }
+}
+
+/* ---- 디버그/검증용: 특정 kind·좌석으로 강제 스폰 ---- */
+function debugSpawnVillain(kind, seatId) {
+  if (S.mode !== 'playing') return null;
+  let seat = seatId ? W.seats[seatId - 1] : null;
+  if (!seat) { const cs = newVillainCandidates(); if (!cs.length) return null; seat = pick(cs); }
+  const c = seat && seat.customer;
+  if (!c) return null;
+  if (c.angry) { c.angry = null; S.angries = Math.max(0, S.angries - 1); setCharFace(c, 'normal'); }
+  if (c.villain) {
+    c.villain = null; S.angries = Math.max(0, S.angries - 1); hideVillainProps(seat);
+    try { if (c.group) c.group.scale.setScalar(1); c.x = seat.x; c.z = seat.z; c.group.position.set(seat.x, SEAT_Y, seat.z); poseSeated(c, seat); } catch (e) {}
+  }
+  return spawnVillainAt(kind || nextVillainKind(), seat);
 }
 function angryFail(seat) {
   const c = seat.customer;
@@ -4600,6 +5176,17 @@ function updateSeats(dt) {
   for (let i = 0; i < W.seats.length; i++) {
     const seat = W.seats[i];
     const c = seat.customer;
+    if (seat.locked) { if (seat.monGlowMat && seat.monGlowMat.opacity > 0) seat.monGlowMat.opacity = 0; continue; }
+    // v5.5: 확장 해금 직후 — 새 좌석 모니터에 시안 네온이 켜지는 연출
+    if (seat._unlockFlashT > 0) {
+      seat._unlockFlashT -= dt;
+      const ff = Math.max(0, seat._unlockFlashT);
+      if (!c) {
+        seat.monGlowMat.color.setHex(0x35e7ff);
+        seat.monGlowMat.opacity = Math.min(1, ff * 1.1) * (0.55 + 0.45 * Math.abs(Math.sin(S.tNow * 14)));
+      }
+    }
+    if (c && c.villain) { updateVillainSeat(seat, c, dt); continue; }
     if (seat.state === 'entering' && c) {
       // 키오스크 결제 연출 잠깐 멈춤
       if (c.kioskT > 0) {
@@ -4647,7 +5234,7 @@ function updateSeats(dt) {
     const refs = c.refs;
     c.bobT += dt;
     // v5: 민원 타이머 (자리에 앉아 게임 중인 손님이 가끔 민원을 접수)
-    if ((seat.state === 'seated' || seat.state === 'waiting' || seat.state === 'ordering' || seat.state === 'eating') && !c.angry) {
+    if ((seat.state === 'seated' || seat.state === 'waiting' || seat.state === 'ordering' || seat.state === 'eating') && !c.angry && !c.villain) {
       c.complainTimer -= dt;
       if (c.complainTimer <= 0) {
         c.complainTimer = S.cfg.complainEvery();
@@ -5784,6 +6371,29 @@ function updateBubbles() {
     const c = seat.customer;
     const id = 'seat_' + seat.id;
     const num = seat.id;
+    if (seat.locked && !c) { setBubble(id, null); continue; }
+    if (c && c.villain) {
+      const v = c.villain, vdef = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+      const isKid = v.kind === 'running_kid';
+      if (isKid && v.state === 'returning') {
+        setBubble(id, { html: '<div class="b-chip amber">😅 <span class="num">' + num + '번</span> 자리로 복귀 중...</div>', pos: [c.x, 1.3, c.z], p: 60 });
+        continue;
+      }
+      if (v.quoteT > 0) {
+        setBubble(id, {
+          html: '<div class="b-say"><span class="bs-ico">' + vdef.icon + '</span> “' + vdef.quote + '”</div><div class="b-tag hot">' + num + '번 ' + vdef.short + '</div>',
+          pos: [c.x, (isKid ? 1.4 : 2.06), c.z], p: 97, onTap: function () { seatTap(seat); }
+        });
+      } else {
+        const engaged = !isKid && albaDist(seat.sx, seat.sz) < 1.3;
+        setBubble(id, {
+          html: ringHtml(vdef.icon, 'urgent') + '<div class="b-tag hot">' + num + '번 ' + (isKid ? '🛑 제지!' : (engaged ? vdef.icon + ' 대응!' : vdef.short)) + '</div>',
+          pos: [c.x, (isKid ? 1.4 : 2.04), c.z], ring: clamp(v.t / v.dur, 0, 1), ringColor: '#ff4d5e', pulse: true, p: 96,
+          onTap: function () { seatTap(seat); }
+        });
+      }
+      continue;
+    }
     if (c && c.angry) {
       const engaged = alba.calmSeatId === seat.id && dist2(alba.x, alba.z, seat.sx, seat.sz) < 0.6;
       setBubble(id, {
@@ -5934,10 +6544,14 @@ function startRun(day) {
   S.stats = freshStats();
   S.orderSeq = 0; S.guestSeq = 0; S.custSeq = 0;
   S.orders = []; S.guests = []; S.leavers = []; S.angries = 0;
+  S.villainBag = []; S.kidPenetrationMax = 0;
   S.endReason = ''; S.result = null;
   S.night = false; S.tenPMDone = false; S.idContext = 'door';
   S.complaints = []; S.complainSeq = 0; S.posNewT = 0;
+  try { closeVillainModal(false); } catch (e) {}
+  try { if (vilModalEl) vilModalEl.classList.add('hidden'); } catch (e) {}
   S.mode = 'playing'; S.modal = null;
+  Unlock.load(); applyAllSeatLocks();
   clearAllEntities();
   spawnHiredStaff();
   if (W.cutSign) W.cutSign.visible = false;
@@ -5980,7 +6594,14 @@ function startRun(day) {
 
 function enterDemoScene() {
   clearAllEntities();
-  const fill = [1, 4, 6, 9, 12, 15, 18, 21, 24];
+  // v5.5: 데모 손님도 해금된 좌석에만 (기본 A열 1~5번 → 최대 9석까지 골고루)
+  const openIdx = [];
+  for (let i = 0; i < W.seats.length; i++) if (Unlock.isOpen(W.seats[i].id)) openIdx.push(i);
+  const fill = [];
+  if (openIdx.length) {
+    const stepN = Math.max(1, Math.floor(openIdx.length / 9));
+    for (let k = 0; k < openIdx.length && fill.length < 9; k += stepN) fill.push(openIdx[k]);
+  }
   for (let k = 0; k < fill.length; k++) {
     const seat = W.seats[fill[k]];
     if (!seat) continue;
@@ -6022,11 +6643,16 @@ function updateDemo(dt) {
 }
 
 function goTitle() {
+  try { closeVillainModal(false); } catch (e) {}
   clearAllEntities();
   S.mode = 'title';
   S.modal = null;
   S.night = false;
   S.orders = []; S.guests = []; S.leavers = []; S.angries = 0;
+  S.villainBag = [];
+  Unlock.load(); applyAllSeatLocks();
+  { const vm = $('villain-modal'); if (vm) vm.classList.add('hidden'); }
+  { const rm = $('reset-confirm'); if (rm) rm.classList.add('hidden'); }
   if (W.cutSign) W.cutSign.visible = false;
   try { Cook.active = false; Cook.order = null; Cook.phase = 'idle'; Cook.hold = false; Cook.wait = null; if (cookModalEl) cookModalEl.classList.add('hidden'); } catch (e) {}
   $('id-modal').classList.add('hidden');
@@ -6096,6 +6722,8 @@ function endShift(reason) {
   S.modal = 'settle';
   albaCancel();
   alba.calmSeatId = null;
+  try { closeVillainModal(false); } catch (e) {}
+  try { if (vilModalEl) vilModalEl.classList.add('hidden'); } catch (e) {}
   hideActionBtn();
   closePosDrawer();
   { const pb = $('pos-bar'); if (pb) pb.classList.add('hidden'); }
@@ -6227,7 +6855,7 @@ function repGauge(pct) { const f = $('rp-gauge-fill'); if (f) f.style.width = cl
 function openRepairModal(seat, comp) {
   if (S.mode !== 'playing' || S.modal) return;
   if (!comp || comp.status !== 'queued') { toast('✅ 이미 해결된 민원이에요!', '', 900); return; }
-  if (seat && seat.customer && seat.customer.angry) { toast('💢 먼저 손님을 진정시켜야 해요!', 'bad', 1100); return; }
+  if (seat && seat.customer && (seat.customer.angry || seat.customer.villain)) { toast('💢 먼저 손님을 진정시켜야 해요!', 'bad', 1100); return; }
   try { closePosDrawer(); } catch (e) {}
   try { toastRoot.innerHTML = ''; } catch (e) {}
   try { Sound.unlock(); Sound.ui(); } catch (e) {}
@@ -6597,6 +7225,337 @@ window.addEventListener('pointercancel', repReleaseHold);
 window.addEventListener('blur', repReleaseHold);
 
 /* =========================================================
+   v5.5: 🤡 진상 빌런 직접 대응 미니게임 모달 (#villain-modal)
+   - outside_food : 책상 위 외부 음식 3개(반찬통·보온병·김밥) 탭해서 치우기
+   - dirty_kb     : 물티슈로 얼룩 3곳 문질러 닦기(2탭씩) + 빠진 키캡 2개 끼우기
+   - game_tilt    : 초록 진정 존 타이밍 2회 → "진정하시고 서비스 드릴게요!"
+   - adult_tab    : 🚨 유해 사이트 경고 → ✕ 강제 종료 3연속 → "차단 완료! 경고 1회!"
+   - running_kid  : 타이밍 존에서 🛑 제지 → "PC방에선 걸어 다녀요!" → 원래 자리로
+   모달이 열린 동안 월드 시간·빌런 타이머는 완전히 일시정지!
+   ========================================================= */
+const vilModalEl = $('villain-modal');
+const Vil = {
+  active: false, done: false, seat: null, kind: null, timer: null,
+  stepIdx: 0, steps: [],
+  outside: 0,
+  scrub: [0, 0, 0], stains: 0, caps: 0,
+  hits: 0, need: 2, needle: 0, ndir: 1, zc: 0.5, zhw: 0.16,
+  taps: 0, lastTap: 0,
+  mistakes: 0
+};
+function vilStepsSet(steps) { Vil.steps = steps || []; Vil.stepIdx = 0; vilStepsRender(); }
+function vilStepsRender() {
+  const el = $('vil-steps'); if (!el) return;
+  let h = '';
+  for (let i = 0; i < Vil.steps.length; i++) {
+    const cls = i < Vil.stepIdx ? 'done' : (i === Vil.stepIdx ? 'on' : '');
+    h += '<span class="rep-step ' + cls + '">' + (i < Vil.stepIdx ? '✔ ' : (i + 1) + '. ') + Vil.steps[i] + '</span>';
+  }
+  el.innerHTML = h;
+}
+function vilStep(n) { if (n > Vil.stepIdx) { Vil.stepIdx = Math.min(n, Vil.steps.length); vilStepsRender(); } }
+function vilHint(t) { const el = $('vil-hint'); if (el) el.textContent = t; }
+function vilStage(html) { const el = $('vil-stage'); if (el) el.innerHTML = html; }
+
+function openVillainModal(seat) {
+  if (S.mode !== 'playing' || S.modal) return;
+  const c = seat && seat.customer;
+  const v = c && c.villain;
+  if (!v) return;
+  if (v.kind === 'running_kid' && v.state === 'returning') return;
+  try { closePosDrawer(); toastRoot.innerHTML = ''; } catch (e) {}
+  try { Sound.unlock(); Sound.ui(); } catch (e) {}
+  if (Vil.timer) { clearTimeout(Vil.timer); Vil.timer = null; }
+  Vil.active = true; Vil.done = false; Vil.seat = seat; Vil.kind = v.kind; Vil.mistakes = 0; Vil.taps = 0; Vil.lastTap = 0;
+  S.modal = 'villain';
+  if (v.kind === 'outside_food') vilSetupOutside();
+  else if (v.kind === 'dirty_kb') vilSetupDirty();
+  else if (v.kind === 'game_tilt') vilSetupTilt();
+  else if (v.kind === 'adult_tab') vilSetupAdult();
+  else if (v.kind === 'running_kid') vilSetupKid();
+  const def = VILLAIN_DEFS[v.kind] || VILLAIN_DEFS.angry;
+  const res = $('vil-result'); if (res) res.classList.add('hidden');
+  const ic = $('vil-icon'); if (ic) ic.textContent = def.icon;
+  const nm = $('vil-name'); if (nm) nm.textContent = def.name;
+  const st = $('vil-seat'); if (st) st.textContent = seat.id + '번석';
+  if (vilModalEl) vilModalEl.classList.remove('hidden');
+}
+
+function closeVillainModal(abort) {
+  if (Vil.timer) { clearTimeout(Vil.timer); Vil.timer = null; }
+  try { if (vilModalEl) vilModalEl.classList.add('hidden'); } catch (e) {}
+  const was = Vil.active, wasDone = Vil.done;
+  Vil.active = false; Vil.done = false;
+  if (S.modal === 'villain') S.modal = null;
+  if (abort && was && !wasDone) { try { toast('⏸ 대응 중단 — 빌런은 그대로 남아 있어요!', '', 1200); } catch (e) {} }
+  Vil.seat = null; Vil.kind = null;
+}
+
+function vilSuccess() {
+  if (!Vil.active || Vil.done) return;
+  Vil.done = true;
+  const seat = Vil.seat;
+  const v = seat && seat.customer && seat.customer.villain;
+  const def = (v && VILLAIN_DEFS[v.kind]) || VILLAIN_DEFS.angry;
+  try { Sound.fanfare(); } catch (e) {}
+  const res = $('vil-result'), st = $('vil-stamp'), sb = $('vil-rsub');
+  if (st) st.textContent = def.stamp || '대응 완료!';
+  if (sb) sb.textContent = def.rsub || '보너스 +₩2,000 · 🔥 콤보 +1';
+  if (res) res.classList.remove('hidden');
+  Vil.timer = setTimeout(function () {
+    Vil.timer = null;
+    if (!Vil.active) return;
+    if (seat) { try { villainSuccess(seat); } catch (e) {} }
+    closeVillainModal(false);
+  }, 900);
+}
+
+/* ① 아줌마 외부 음식 — 책상 위 반찬통·보온병·김밥 3개 탭해서 치우기 */
+function vilSetupOutside() {
+  Vil.outside = 0;
+  vilStepsSet(['책상 위 외부 음식 3개 치우기']);
+  vilStage(
+    '<div class="vil-out">' +
+      '<div class="vo-desk">' +
+        '<button class="vo-item" type="button" data-vo="0"><span class="vo-ico">🍱</span><span class="vo-lab">반찬통</span></button>' +
+        '<button class="vo-item" type="button" data-vo="1"><span class="vo-ico">🍲</span><span class="vo-lab">보온병</span></button>' +
+        '<button class="vo-item" type="button" data-vo="2"><span class="vo-ico">🍙</span><span class="vo-lab">김밥</span></button>' +
+      '</div>' +
+      '<div class="vo-count" id="vo-count">남은 외부 음식 3개</div>' +
+      '<div class="vo-tray" id="vo-tray">🧺 보관함에 정중히 안내 0 / 3</div>' +
+    '</div>'
+  );
+  vilHint('책상 위에 몰래 꺼낸 외부 음식 3개! 하나씩 탭해서 치우고 정중히 안내하자!');
+  const items = document.querySelectorAll('#vil-stage .vo-item');
+  for (let i = 0; i < items.length; i++) {
+    items[i].addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done) return;
+      if (this.classList.contains('gone')) return;
+      this.classList.add('gone');
+      Vil.outside++;
+      try { Sound.plop(); } catch (er) {}
+      const cnt = $('vo-count'); if (cnt) cnt.textContent = '남은 외부 음식 ' + Math.max(0, 3 - Vil.outside) + '개';
+      const tray = $('vo-tray'); if (tray) tray.textContent = '🧺 보관함에 정중히 안내 ' + Vil.outside + ' / 3';
+      vilStep(Vil.outside);
+      if (Vil.outside >= 3) { try { Sound.ding(); } catch (er) {} vilSuccess(); }
+      else vilHint('좋아! 외부 음식 ' + Vil.outside + '/3 치웠어! 나머지도 탭해서 치우자!');
+    }, { passive: false });
+  }
+}
+
+/* ② 키보드 난장판 — 물티슈로 얼룩 3곳 닦기(2탭씩) + 빠진 키캡 2개 끼우기 */
+function vilSetupDirty() {
+  Vil.scrub = [0, 0, 0]; Vil.stains = 0; Vil.caps = 0;
+  vilStepsSet(['물티슈로 얼룩 3곳 닦기', '빠진 키캡 2개 끼우기']);
+  const rows = [['Q', 'W', 'E', 'R', 'T', 'Y'], ['A', 'S', 'D', 'F', 'G', 'H'], ['Z', 'X', 'C', 'V', 'B', 'N']];
+  let kb = '';
+  rows.forEach(function (row, ri) {
+    kb += '<div class="vd-row">';
+    row.forEach(function (k, ki) {
+      const miss = (ri === 0 && ki === 2) || (ri === 2 && ki === 3);
+      kb += miss ? '<button class="vd-key missing" type="button" data-cap="' + (ki === 2 ? '0' : '1') + '">?</button>' : '<span class="vd-key">' + k + '</span>';
+    });
+    kb += '</div>';
+  });
+  vilStage(
+    '<div class="vil-dirty">' +
+      '<div class="vd-desk">' +
+        '<div class="vd-stains">' +
+          '<button class="vd-stain" type="button" data-st="0"><i>🍜</i><b>라면 국물</b></button>' +
+          '<button class="vd-stain" type="button" data-st="1"><i>🍪</i><b>과자 부스러기</b></button>' +
+          '<button class="vd-stain" type="button" data-st="2"><i>🫗</i><b>끈적 얼룩</b></button>' +
+        '</div>' +
+        '<div class="vd-kbbox"><div class="vd-kb" id="vd-kb">' + kb + '</div><div class="vd-kblab">⌨️ 키보드 — 핑크 ? 자리에 새 키캡 끼우기!</div></div>' +
+      '</div>' +
+      '<div class="vd-count" id="vd-count">얼룩 0/3 · 키캡 0/2</div>' +
+      '<div class="vd-wipe" id="vd-wipe">🧻 물티슈로 얼룩을 2번씩 문질러 닦자!</div>' +
+    '</div>'
+  );
+  vilHint('물티슈로 얼룩 3곳을 각각 2번씩 닦고, 빠진 키캡 2개를 끼우자!');
+  const stains = document.querySelectorAll('#vil-stage .vd-stain');
+  for (let i = 0; i < stains.length; i++) {
+    stains[i].addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done) return;
+      const idx = Number(this.getAttribute('data-st'));
+      if (Vil.scrub[idx] >= 2) return;
+      Vil.scrub[idx]++;
+      try { Sound.pour(); } catch (er) {}
+      this.classList.remove('wipe1', 'wipe2'); void this.offsetWidth;
+      this.classList.add(Vil.scrub[idx] >= 2 ? 'wipe2' : 'wipe1');
+      if (Vil.scrub[idx] >= 2) {
+        this.classList.add('gone'); Vil.stains++;
+        try { Sound.clean(); } catch (er) {}
+        const w = $('vd-wipe'); if (w) w.textContent = '🧻 물티슈로 얼룩 ' + Vil.stains + ' / 3 닦음!';
+        if (Vil.stains >= 3) { vilStep(1); vilHint('얼룩 다 닦았다! 이제 핑크 ? 키캡 2개를 끼우자!'); }
+        else vilHint('얼룩 ' + Vil.stains + '/3 닦음! 나머지 얼룩도 문질러 닦자!');
+      } else {
+        vilHint('한 번 더 문질러 닦자! (얼룩 ' + (idx + 1) + '번 ' + Vil.scrub[idx] + '/2)');
+      }
+      vilDirtyCount();
+    }, { passive: false });
+  }
+  const keys = document.querySelectorAll('#vil-stage .vd-key.missing');
+  for (let i = 0; i < keys.length; i++) {
+    keys[i].addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (!Vil.active || Vil.done || this.classList.contains('fixed')) return;
+      const capId = this.getAttribute('data-cap');
+      this.classList.add('fixed'); this.classList.remove('missing');
+      this.textContent = capId === '0' ? 'E' : 'V';
+      Vil.caps++;
+      try { Sound.canCrack(); } catch (er) {}
+      if (Vil.stains < 3) { vilHint('키캡은 끼웠지! 아직 얼룩이 남았어 — 물티슈로 얼룩도 3곳 다 닦자!'); }
+      else if (Vil.caps >= 2) { try { Sound.ding(); } catch (er) {} vilSuccess(); }
+      else vilHint('좋아! 나머지 키캡 하나도 끼우자! (키캡 ' + Vil.caps + '/2)');
+      vilDirtyCount();
+    }, { passive: false });
+  }
+}
+function vilDirtyCount() {
+  const cnt = $('vd-count'); if (cnt) cnt.textContent = '얼룩 ' + Vil.stains + '/3 · 키캡 ' + Vil.caps + '/2';
+  if (Vil.active && !Vil.done && Vil.stains >= 3 && Vil.caps >= 2) { try { Sound.ding(); } catch (e) {} vilSuccess(); }
+}
+
+/* ③ 게임 데타 — 초록 진정 존 타이밍 2회 */
+function vilSetupTilt() {
+  Vil.need = 2; Vil.hits = 0; Vil.needle = 0; Vil.ndir = 1; Vil.zhw = 0.16;
+  Vil.zc = rnd(0.42, 0.72);
+  vilStepsSet(['초록 진정 존에서 진정 주기 ×2']);
+  vilStage(
+    '<div class="vil-tilt">' +
+      '<div class="vt-face" id="vt-face">😤💢</div>' +
+      '<div class="rp-lane"><div class="rp-lane-zone" id="vt-zone"></div><div class="rp-lane-needle" id="vt-needle"></div></div>' +
+      '<div class="vt-count" id="vt-count">진정 0 / 2</div>' +
+      '<button class="rp-btn vt-btn" type="button" id="vt-btn">🧘 진정하시고 서비스 드릴게요!</button>' +
+    '</div>'
+  );
+  vilTiltZone();
+  vilHint('바늘이 초록 진정 존에 들어오면 [🧘 진정하시고 서비스 드릴게요!]를 눌러!');
+  const b = $('vt-btn');
+  if (b) b.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Vil.active || Vil.done || Vil.kind !== 'game_tilt') return;
+    if (Math.abs(Vil.needle - Vil.zc) <= Vil.zhw) {
+      Vil.hits++;
+      try { Sound.calmTick(); } catch (er) {}
+      const face = $('vt-face'); if (face) face.textContent = Vil.hits >= 2 ? '😌✨' : '😮‍💨';
+      const cnt = $('vt-count'); if (cnt) cnt.textContent = '진정 ' + Vil.hits + ' / ' + Vil.need;
+      if (Vil.hits >= Vil.need) { vilStep(2); try { Sound.calmDone(); } catch (er) {} vilSuccess(); return; }
+      let nz = rnd(0.22, 0.78);
+      for (let tr = 0; tr < 12 && Math.abs(nz - Vil.needle) < 0.36; tr++) nz = rnd(0.22, 0.78);
+      Vil.zc = nz; vilTiltZone(); vilStep(1);
+      vilHint('좋아! 한 번 더 — 바늘이 초록 존에 들어오면 눌러!');
+    } else {
+      Vil.mistakes++;
+      try { Sound.buzz(); } catch (er) {}
+      vilHint('타이밍 놓쳤다! 바늘이 초록 존에 들어올 때 눌러!');
+    }
+  }, { passive: false });
+}
+function vilTiltZone() {
+  const z = $('vt-zone');
+  if (z) { z.style.left = ((Vil.zc - Vil.zhw) * 100).toFixed(1) + '%'; z.style.width = ((Vil.zhw * 2) * 100).toFixed(1) + '%'; }
+  const n = $('vt-needle'); if (n) n.style.left = (Vil.needle * 100).toFixed(1) + '%';
+}
+
+/* ④ 유해 사이트 — PG 안전 모자이크 + ✕ 강제 종료 3연속 */
+function vilSetupAdult() {
+  Vil.taps = 0; Vil.lastTap = 0;
+  vilStepsSet(['🚨 경고 ✕ 강제 종료 3연속!']);
+  let blocks = '';
+  const pal = ['#8d919e', '#b7bac6', '#5c6070', '#ff8fd0', '#ffc1e6', '#d9539f', '#6f7380', '#e6e8f0'];
+  for (let i = 0; i < 48; i++) {
+    const c = pal[(i * 5 + ((i / 8) | 0) * 3) % pal.length];
+    blocks += '<i style="background:' + c + '"></i>';
+  }
+  vilStage(
+    '<div class="vil-adult">' +
+      '<div class="va-screen">' +
+        '<div class="va-badge">🚨 유해 사이트 감지!</div>' +
+        '<div class="va-mosaic" id="va-mosaic" aria-label="모자이크 처리된 화면">' + blocks + '</div>' +
+        '<div class="va-foot">🔒 접속 차단 필요</div>' +
+      '</div>' +
+      '<div class="va-dots" id="va-dots"><i></i><i></i><i></i></div>' +
+      '<button class="rp-btn va-btn" type="button" id="va-btn">✕ 강제 종료</button>' +
+    '</div>'
+  );
+  vilHint('경고가 떴다! [✕ 강제 종료]를 3번 연속으로 눌러 화면을 차단하자!');
+  const b = $('va-btn');
+  if (b) b.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Vil.active || Vil.done || Vil.kind !== 'adult_tab') return;
+    const now = performance.now();
+    if (Vil.taps > 0 && now - Vil.lastTap > 1600) Vil.taps = 0;
+    Vil.lastTap = now;
+    Vil.taps++;
+    try { Sound.alarm(); } catch (er) {}
+    const dots = document.querySelectorAll('#va-dots i');
+    for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('on', i < Vil.taps);
+    const m = $('va-mosaic'); if (m) { m.classList.remove('shaking'); void m.offsetWidth; m.classList.add('shaking'); }
+    if (Vil.taps >= 3) { vilStep(1); try { Sound.ding(); } catch (er) {} vilSuccess(); return; }
+    vilHint('좋아! 이어서 ✕ 강제 종료! (' + Vil.taps + '/3 연속)');
+  }, { passive: false });
+}
+
+/* ⑤ 잼민이 제지 — 타이밍 존에서 🛑 제지 → "PC방에선 걸어 다녀요!" */
+function vilSetupKid() {
+  Vil.hits = 0; Vil.need = 1; Vil.needle = 0; Vil.ndir = 1; Vil.zhw = 0.15; Vil.zc = rnd(0.4, 0.74);
+  vilStepsSet(['타이밍 존에서 🛑 제지!', '“PC방에선 걸어 다녀요!” 안내']);
+  vilStage(
+    '<div class="vil-kid">' +
+      '<div class="vk-scene"><div class="vk-runner" id="vk-runner">🏃</div><div class="vk-say" id="vk-say">“우와아아! 뛰는 게 재밌어!”</div></div>' +
+      '<div class="rp-lane"><div class="rp-lane-zone" id="vk-zone"></div><div class="rp-lane-needle" id="vk-needle"></div></div>' +
+      '<button class="rp-btn vk-btn" type="button" id="vk-btn">🛑 제지 — “PC방에선 걸어 다녀요!”</button>' +
+    '</div>'
+  );
+  vilKidZone();
+  vilHint('바늘이 초록 존에 들어오면 [🛑 제지]를 눌러 “PC방에선 걸어 다녀요!”라고 안내하자!');
+  const b = $('vk-btn');
+  if (b) b.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!Vil.active || Vil.done || Vil.kind !== 'running_kid') return;
+    if (Math.abs(Vil.needle - Vil.zc) <= Vil.zhw) {
+      Vil.hits = 1;
+      try { Sound.calmDone(); } catch (er) {}
+      const say = $('vk-say'); if (say) say.textContent = '“PC방에선 걸어 다녀요!”';
+      const runner = $('vk-runner'); if (runner) runner.textContent = '🧍';
+      vilStep(2); vilHint('잼민이: “…네, 걸어 다닐게요…” — 원래 자리로 돌아갑니다!');
+      vilSuccess();
+    } else {
+      Vil.mistakes++;
+      try { Sound.buzz(); } catch (er) {}
+      vilHint('타이밍 놓쳤다! 바늘이 초록 존에 들어올 때 눌러!');
+    }
+  }, { passive: false });
+}
+function vilKidZone() {
+  const z = $('vk-zone');
+  if (z) { z.style.left = ((Vil.zc - Vil.zhw) * 100).toFixed(1) + '%'; z.style.width = ((Vil.zhw * 2) * 100).toFixed(1) + '%'; }
+  const n = $('vk-needle'); if (n) n.style.left = (Vil.needle * 100).toFixed(1) + '%';
+}
+
+/* 프레임마다 — 모달이 열려 있는 동안 타이밍 바늘만 진행 (월드 시간은 정지) */
+function updateVillainMini(dt) {
+  if (!Vil.active || Vil.done) return;
+  if (Vil.kind === 'game_tilt' || Vil.kind === 'running_kid') {
+    const sp = 0.48 + (Vil.hits || 0) * 0.12;
+    Vil.needle += Vil.ndir * sp * dt;
+    if (Vil.needle > 1) { Vil.needle = 1; Vil.ndir = -1; }
+    if (Vil.needle < 0) { Vil.needle = 0; Vil.ndir = 1; }
+    const n = $(Vil.kind === 'game_tilt' ? 'vt-needle' : 'vk-needle');
+    if (n) n.style.left = (Vil.needle * 100).toFixed(1) + '%';
+  }
+  if (Vil.kind === 'adult_tab' && Vil.taps > 0 && performance.now() - Vil.lastTap > 1600) {
+    Vil.taps = 0;
+    const dots = document.querySelectorAll('#va-dots i');
+    for (let i = 0; i < dots.length; i++) dots[i].classList.remove('on');
+    if (!Vil.done) vilHint('연속이 끊겼다! [✕ 강제 종료]를 처음부터 3번 연속으로!');
+  }
+}
+
+/* =========================================================
    입력 (탭 레이캐스트 · 조이스틱 · 키보드 · 드래그 카메라)
    ========================================================= */
 const raycaster = new T.Raycaster();
@@ -6626,10 +7585,15 @@ function nearGuest(g) { return g && albaDist(g.x, g.z) < INTERACT_R + 0.3; }
 function nearKiosk() { return albaDist(L.kioskRoute.x, L.kioskRoute.z) < 1.4; }
 // 좌석 하나에서 지금 바로 할 수 있는 상호작용(가까울 때만) — 상황 버튼·탭·버블 공용
 function seatCandidate(seat) {
-  if (!seat) return null;
+  if (!seat || seat.locked) return null;
   const d = albaDist(seat.sx, seat.sz);
   if (d > INTERACT_R) return null;
   const c = seat.customer;
+  if (c && c.villain) {
+    if (c.villain.kind === 'running_kid') return null;   // 잼민이는 뛰는 위치 기준(computeContextAction에서 별도 처리)
+    const vdef = VILLAIN_DEFS[c.villain.kind] || VILLAIN_DEFS.angry;
+    return { kind: 'villain', pri: 0, ico: vdef.icon, lbl: '대응!', sub: vdef.short, fn: function () { openVillainModal(seat); } };
+  }
   if (c && c.angry) return { kind: 'calm', pri: 0, ico: '🥤', lbl: '진정!', sub: (c.angry.gauge || 0) + '/3 콕콕', fn: function () { alba.calmSeatId = seat.id; calmTap(seat); } };
   if (seat.complaint && seat.complaint.status === 'queued') {
     const cp = seat.complaint;
@@ -7022,7 +7986,14 @@ let ctxAction = null;
 let _ctxSig = '';
 const ctxBtn = $('ctx-btn');
 function computeContextAction() {
-  // 1) 좌석 — 민원 수리 > 진정 > 신분증 > 서빙 > 청소 (가장 급한 것 우선, 같으면 가까운 것)
+  // 0) v5.5: 뛰어다니는 잼민이 — 가까이 가면 🛑 제지! 버튼이 최우선으로 뜬다
+  for (let ki = 0; ki < W.seats.length; ki++) {
+    const kst = W.seats[ki], kc = kst.customer;
+    if (kc && kc.villain && kc.villain.kind === 'running_kid' && kc.villain.state !== 'returning' && albaDist(kc.x, kc.z) <= INTERACT_R + 0.25) {
+      return { kind: 'villain', pri: 0, ico: '🛑', lbl: '제지!', sub: '잼민이 질주 중!', fn: function () { openVillainModal(kst); } };
+    }
+  }
+  // 1) 좌석 — 민원 수리 > 빌런/진정 > 신분증 > 서빙 > 청소 (가장 급한 것 우선, 같으면 가까운 것)
   let best = null, bestD = 1e9;
   for (let i = 0; i < W.seats.length; i++) {
     const seat = W.seats[i];
@@ -7137,7 +8108,22 @@ function safeStart(e) {
   }
 }
 bindTapButton($('btn-start'), function (e) { safeStart(e); });
-bindTapButton($('btn-reset-day'), function () { try { store.set(K.DAY, 1); Sound.ui(); refreshTitleStats(); } catch (e) {} });
+bindTapButton($('btn-reset-day'), function () { try { Sound.ui(); S.modal = 'reset'; const rm = $('reset-confirm'); if (rm) rm.classList.remove('hidden'); } catch (e) {} });
+bindTapButton($('rc-cancel'), function () { try { Sound.ui(); const rm = $('reset-confirm'); if (rm) rm.classList.add('hidden'); if (S.modal === 'reset') S.modal = null; } catch (e) {} });
+bindTapButton($('rc-ok'), function () {
+  try {
+    Sound.ui();
+    store.set(K.DAY, 1);
+    Unlock.reset(); applyAllSeatLocks();
+    if (S.mode === 'title') enterDemoScene();
+    const rm = $('reset-confirm'); if (rm) rm.classList.add('hidden'); if (S.modal === 'reset') S.modal = null;
+    refreshTitleStats();
+    toast('🔄 1일차부터 다시 출근! 좌석 확장 해금도 초기화됐어요', '', 1600);
+  } catch (e) {}
+});
+bindTapButton($('shop-tab-staff'), function () { try { Sound.unlock(); Sound.ui(); shopTabSet('staff'); } catch (e) {} });
+bindTapButton($('shop-tab-extend'), function () { try { Sound.unlock(); Sound.ui(); shopTabSet('extend'); } catch (e) {} });
+bindTapButton($('vil-close'), function () { try { Sound.unlock(); Sound.ui(); } catch (e) {} try { closeVillainModal(true); } catch (e) {} });
 bindTapButton($('btn-mute'), function () { try { toggleMute(); } catch (e) {} });
 // ---- v5.3: 홈 메뉴 버튼 (고용 상점 · 게임 방법 · 소리 · 플레이 중 홈 복귀) ----
 bindTapButton($('btn-home-shop'), function () { try { Sound.unlock(); if (S.mode !== 'title' || S.modal) return; openShop(); } catch (e) {} });
@@ -7196,6 +8182,13 @@ try {
   });
   const _shopList = $('shop-list');
   if (_shopList) _shopList.addEventListener('click', function (e) {
+    const eb = e.target && e.target.closest ? e.target.closest('button[data-extend]') : null;
+    if (eb) {
+      e.preventDefault(); e.stopPropagation();
+      if (eb.disabled) return;
+      buySeatGroup(eb.getAttribute('data-extend'));
+      return;
+    }
     const btn = e.target && e.target.closest ? e.target.closest('button[data-buy]') : null;
     if (!btn) return;
     e.preventDefault(); e.stopPropagation();
@@ -7337,6 +8330,35 @@ function drawSeatDesk2D(ctx, seat) {
   drawBox2D(ctx, x + 0.53, x + 0.79, 0.75, 1.25, dz - 0.31, dz + 0.11, '#1a1a28', '#101018', '#0c0c14');
   const hue = ((seat.id * 0.07) % 1 + 1) % 1;
   glowLine2D(ctx, x + 0.525, 0.84, dz - 0.05, x + 0.525, 1.2, dz - 0.05, 'hsl(' + Math.round(hue * 360) + ',100%,60%)', 2, 5);
+  if (seat.locked) drawSeatLocked2D(ctx, seat);
+}
+/* v5.5: 잠긴 좌석(확장 전) — 어두운 커버(모니터 OFF) + 바닥 '준비 중 · 확장 가능' 라벨/테이프 */
+function drawSeatLocked2D(ctx, seat) {
+  const x = seat.x, z = seat.z, dz = z + L.deskOff;
+  ctx.save();
+  // 책상(모니터 포함) 앞면·윗면 커버
+  fillPoly2D(ctx, [pp(x - 0.99, 0.05, dz + 0.52), pp(x + 0.99, 0.05, dz + 0.52), pp(x + 0.99, 1.4, dz + 0.52), pp(x - 0.99, 1.4, dz + 0.52)], 'rgba(3,5,14,0.76)');
+  fillPoly2D(ctx, [pp(x - 0.99, 1.4, dz - 0.52), pp(x + 0.99, 1.4, dz - 0.52), pp(x + 0.99, 1.4, dz + 0.52), pp(x - 0.99, 1.4, dz + 0.52)], 'rgba(8,10,24,0.80)');
+  fillPoly2D(ctx, [pp(x + 0.99, 0.05, dz - 0.52), pp(x + 0.99, 0.05, dz + 0.52), pp(x + 0.99, 1.4, dz + 0.52), pp(x + 0.99, 1.4, dz - 0.52)], 'rgba(3,5,14,0.70)');
+  // 의자 커버
+  fillPoly2D(ctx, [pp(x - 0.33, 0.02, z + 0.33), pp(x + 0.33, 0.02, z + 0.33), pp(x + 0.33, 1.5, z + 0.33), pp(x - 0.33, 1.5, z + 0.33)], 'rgba(3,5,14,0.72)');
+  ctx.restore();
+  // 바닥 라벨 + 노란 테이프
+  const lz = z + L.serveOff;
+  const a = pp(x - 0.93, 0.045, lz + 0.23), b = pp(x + 0.93, 0.045, lz + 0.23), c = pp(x + 0.93, 0.045, lz - 0.23), e = pp(x - 0.93, 0.045, lz - 0.23);
+  fillPoly2D(ctx, [a, b, c, e], 'rgba(6,8,20,0.92)');
+  strokePoly2D(ctx, [a, b, c, e], '#ffd23f', 1.6);
+  glowLine2D(ctx, x - 0.86, 0.06, lz + 0.18, x + 0.86, 0.06, lz + 0.18, '#ffd23f', 2.2, 3);
+  glowLine2D(ctx, x - 0.86, 0.06, lz - 0.18, x + 0.86, 0.06, lz - 0.18, '#ffd23f', 2.2, 3);
+  const cp = pp(x, 0.06, lz);
+  if (cp.d > 0.4) {
+    ctx.save();
+    ctx.font = '900 ' + Math.max(7, Math.round(0.125 * cp.k)) + 'px "Black Han Sans","Jua","Noto Sans CJK KR",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffe9a0';
+    ctx.fillText('준비 중 · 확장 가능', cp.x, cp.y);
+    ctx.restore();
+  }
 }
 function drawSeatChair2D(ctx, seat) {
   const x = seat.x, z = seat.z;
@@ -7352,6 +8374,7 @@ function drawSeatChair2D(ctx, seat) {
 }
 function drawSeatDyn2D(ctx, seat, t) {
   const x = seat.x, z = seat.z, dz = z + L.deskOff;
+  if (seat.locked) return;
   // RGB 스트립 색 사이클 (의자 등받이)
   const hue = ((t * 0.07 + seat.id * 0.19) % 1 + 1) % 1;
   const rgb = 'hsl(' + Math.round(hue * 360) + ',100%,60%)';
@@ -7376,6 +8399,49 @@ function drawSeatDyn2D(ctx, seat, t) {
     ctx.fillStyle = '#f2f2f2'; ctx.beginPath(); ctx.ellipse(dc.x + s * 0.9, dc.y + s * 0.08, s * 0.3, s * 0.22, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#e8e2d4'; ctx.beginPath(); ctx.ellipse(dc.x - s * 0.8, dc.y + s * 0.12, s * 0.42, s * 0.28, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#8a5a30'; ctx.beginPath(); ctx.ellipse(dc.x - s * 0.8, dc.y + s * 0.07, s * 0.3, s * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // v5.5: 빌런 소품 (외부 음식·키보드 난장판·유해 사이트 모자이크)
+  const cv = seat.customer;
+  if (cv && cv.villain) drawVillainProps2D(ctx, seat, cv.villain);
+}
+/* v5.5: 2D 폴백용 빌런 소품 */
+function drawVillainProps2D(ctx, seat, v) {
+  const x = seat.x, dz = seat.z + L.deskOff;
+  if (v.kind === 'outside_food') {
+    const icons = [['🍱', x - 0.48], ['🍲', x + 0.03], ['🍙', x + 0.5]];
+    for (let i = 0; i < icons.length; i++) {
+      const p = pp(icons[i][1], 0.84, dz + 0.16);
+      if (p.d < 0.4) continue;
+      ctx.save(); ctx.font = Math.max(8, Math.round(0.26 * p.k)) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(icons[i][0], p.x, p.y); ctx.restore();
+    }
+  } else if (v.kind === 'dirty_kb') {
+    const sp = pp(x - 0.06, 0.76, dz + 0.15);
+    if (sp.d < 0.4) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(181,101,29,0.85)'; ctx.beginPath(); ctx.ellipse(sp.x, sp.y, 0.28 * sp.k, 0.12 * sp.k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e8b34a';
+    for (let i = 0; i < 8; i++) { const q = pp(x - 0.55 + ((i * 41) % 100) / 100 * 1.05, 0.77, dz + 0.08 + ((i * 29) % 100) / 100 * 0.28); ctx.fillRect(q.x - 1.5, q.y - 1.5, 3, 3); }
+    ctx.fillStyle = '#ff3ea5';
+    [x - 0.19, x + 0.16].forEach(function (kx) { const q = pp(kx, 0.77, dz + 0.2); ctx.fillRect(q.x - 0.05 * q.k, q.y - 0.02 * q.k, 0.1 * q.k, 0.05 * q.k); });
+    ctx.restore();
+  } else if (v.kind === 'adult_tab') {
+    // 2D 폴백: 모니터 위 모자이크 + 경고 바 (추상 픽셀 블록만 — PG 안전)
+    const mc = pp(x, 1.15, dz - 0.24), mw = 0.94 * mc.k, mh = 0.54 * mc.k;
+    if (mc.d < 0.4) return;
+    ctx.save();
+    const cols2 = ['#8d919e', '#b7bac6', '#5c6070', '#ff8fd0', '#ffc1e6', '#d9539f', '#6f7380', '#e6e8f0'];
+    const gx = mc.x - mw / 2, gy = mc.y - mh / 2, bw = mw / 8, bh = (mh - 12) / 4;
+    ctx.fillStyle = '#140c1c'; rrPathOnly(ctx, gx - 2, gy - 2, mw + 4, mh + 4, 4); ctx.fill();
+    ctx.fillStyle = '#d8192e'; ctx.fillRect(gx, gy, mw, 11);
+    ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.max(6, Math.round(mw * 0.085)) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('유해 사이트 감지!', mc.x, gy + 5.5);
+    for (let ry = 0; ry < 4; ry++) for (let cx2 = 0; cx2 < 8; cx2++) {
+      ctx.fillStyle = cols2[(cx2 * 5 + ry * 3 + seat.id) % cols2.length];
+      ctx.fillRect(gx + cx2 * bw + 1, gy + 12 + ry * bh + 1, bw - 2, bh - 2);
+    }
+    ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 1.5; ctx.strokeRect(gx + 1, gy + 12, mw - 2, mh - 13);
     ctx.restore();
   }
 }
@@ -7632,7 +8698,7 @@ function buildStatic2D() {
   fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, pw, ph);
   fx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawStaticFront2D(fx);
-  R2D.staticKey = _view.key;
+  R2D.staticKey = _view.key + '|' + Unlock.sig();
 }
 
 /* ---------------------------------------------------------
@@ -7972,11 +9038,11 @@ function drawChars2D(ctx, t) {
   }
   for (let i = 0; i < W.seats.length; i++) {
     const seat = W.seats[i], c = seat.customer;
-    if (c && c.group && c.group.parent) list.push({ kind: 'seat', group: c.group, refs: c.refs, look: c.look || (c.data && c.data.look) || MAEUL, seated: seat.state !== 'entering' });
+    if (c && c.group && c.group.parent) list.push({ kind: 'seat', group: c.group, refs: c.refs, look: c.look || (c.data && c.data.look) || MAEUL, seated: seat.state !== 'entering', apronHex: c.refs && c.refs.apronHex, badge: c.refs && c.refs.badgeCanvas });
   }
   for (let i = 0; i < S.leavers.length; i++) {
     const c = S.leavers[i];
-    if (c.group && c.group.parent) list.push({ kind: 'leaver', group: c.group, refs: c.refs, look: c.look || MAEUL });
+    if (c.group && c.group.parent) list.push({ kind: 'leaver', group: c.group, refs: c.refs, look: c.look || MAEUL, apronHex: c.refs && c.refs.apronHex, badge: c.refs && c.refs.badgeCanvas });
   }
   // v5: 고용 직원 (청소알바 · 조리알바 · 야간매니저) — 유니폼 색 + 이름표
   for (let i = 0; i < (S.staff || []).length; i++) {
@@ -7985,7 +9051,16 @@ function drawChars2D(ctx, t) {
   }
   for (let i = 0; i < list.length; i++) { const gpp = list[i].group.position; list[i].p = pp(gpp.x, 0, gpp.z); }
   list.sort(function (a, b) { return b.p.d - a.p.d; });
-  for (let i = 0; i < list.length; i++) drawChar2D(ctx, list[i], t);
+  for (let i = 0; i < list.length; i++) {
+    const gs = (list[i].group.scale && list[i].group.scale.x) || 1;
+    if (gs !== 1) {
+      // v5.5: 작은 체형(잼민이) — 기준점(발) 중심으로 축소해 그림
+      const b = list[i].p;
+      ctx.save(); ctx.translate(b.x, b.y); ctx.scale(gs, gs); ctx.translate(-b.x, -b.y);
+      drawChar2D(ctx, list[i], t);
+      ctx.restore();
+    } else drawChar2D(ctx, list[i], t);
+  }
 }
 
 function drawPools2D(ctx) {
@@ -8070,7 +9145,7 @@ function draw2DDynamic(ctx, t) {
 function draw2DFrame() {
   if (!R2D.cv || !R2D.ctx) return;
   const ctx = R2D.ctx;
-  if (R2D.staticKey !== _view.key || !R2D.staticCv) buildStatic2D();
+  if (R2D.staticKey !== _view.key + '|' + Unlock.sig() || !R2D.staticCv) buildStatic2D();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
@@ -8168,7 +9243,8 @@ function animateWorld(t) {
   for (let i = 0; i < W.neonMats.length; i++) {
     const n = W.neonMats[i];
     if (n.mat.transparent && n.mat.opacity !== undefined) {
-      const f = 0.9 + Math.sin(t * 7 + n.phase * 3) * 0.06 + Math.sin(t * 23 + n.phase) * 0.03;
+      let f = 0.9 + Math.sin(t * 7 + n.phase * 3) * 0.06 + Math.sin(t * 23 + n.phase) * 0.03;
+      if (n.seatId) { const sl = W.seats[n.seatId - 1]; if (sl && sl.locked) f = 0.22; }
       n.mat.opacity = clamp(f, 0, 1);
     }
   }
@@ -8234,6 +9310,8 @@ function frame(now) {
         updateCook(dt);
       } else if (S.modal === 'repair') {
         updateRepair(dt);   // v5.2: 직접 수리 미니게임
+      } else if (S.modal === 'villain') {
+        updateVillainMini(dt);   // v5.5: 진상 빌런 대응 미니게임
       } else if (!S.modal) {
         S.time += dt;
         // v4: 22:00 정각 → "10시가 되었습니다" 방송 + 안 나간 손님 전수 검사
@@ -8353,6 +9431,10 @@ window.__pcbang = {
     for (let i = 0; i < nn; i++) draw2DFrame();
     return (performance.now() - c0) / nn;
   },
+  // ---- v5.5: 좌석 확장 해금 + 신규 진상 빌런 5종 ----
+  Unlock: Unlock, SEAT_GROUPS: SEAT_GROUPS, seatGroupOf: seatGroupOf, buySeatGroup: buySeatGroup, applyAllSeatLocks: applyAllSeatLocks, applySeatLockVisuals: applySeatLockVisuals, shopTabSet: shopTabSet,
+  VILLAIN_DEFS: VILLAIN_DEFS, VILLAIN_ORDER: VILLAIN_ORDER, nextVillainKind: nextVillainKind, spawnVillain: debugSpawnVillain, newVillainCandidates: newVillainCandidates,
+  openVillainModal: openVillainModal, closeVillainModal: closeVillainModal, Vil: Vil, vilSuccess: vilSuccess, villainSuccess: villainSuccess, villainFail: villainFail, updateVillainMini: updateVillainMini, KID_WAYPOINTS: KID_WAYPOINTS,
   diag: function () {
     return {
       mode: R2D.active ? '2d' : 'webgl',

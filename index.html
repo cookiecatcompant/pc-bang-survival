@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- PC방에서 살아남기 v5.4 · 오프라인 단일 번들. v5.4: 모바일/iOS Safari 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄 · 모달 내부 스크롤만 허용). 손도면 24석 매장 · 동적 플로팅 조이스틱(로블록스형) · 정통 R6 캐릭터 · 단일 충돌 엔진(COLLIDERS)·2D 깊이 정렬 · 손님 인내심 ↑·진상 ↓ · 빠른 콜라 따르기 · 직접 수리 미니게임 5종 · 홈 메뉴. three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
+<!-- PC방에서 살아남기 v5.5 · 오프라인 단일 번들. v5.5: 신규 진상 빌런 5종(아줌마 외부 음식·키보드 난장판·게임 데타·유해 사이트 PG 안전 모자이크·잼민이 뛰어 다니기) + 직접 대응 미니게임 · 진상 빈도 추가 하향 · 좌석(구역) 단계 확장·해금(기본 A열 1~5번, 상점·확장에서 B/C/D열) · v5.4 화면 완전 고정(뷰포트 락 · 바운스/스크롤/핀치줌 봉쇄). three.min.js = Three.js r149 (MIT License, Copyright 2010-2023 Three.js Authors, https://github.com/mrdoob/three.js) -->
 <html lang="ko" data-wide>
 <head>
   <meta charset="UTF-8" />
@@ -47,7 +47,7 @@
   <div id="side-btns" class="hidden">
     <button id="btn-view" class="side-btn" type="button" aria-label="전체 보기 전환"><span class="sb-ico">🗺️</span><span class="sb-txt">전체</span></button>
     <button id="btn-early" class="side-btn" type="button" aria-label="조기 정산"><span class="sb-ico">🏁</span><span class="sb-txt">조기정산</span></button>
-    <button id="btn-shop" class="side-btn shop" type="button" aria-label="직원 고용 상점"><span class="sb-ico">🏪</span><span class="sb-txt">고용상점</span></button>
+    <button id="btn-shop" class="side-btn shop" type="button" aria-label="상점 · 확장"><span class="sb-ico">🏪</span><span class="sb-txt">상점·확장</span></button>
   </div>
 
   <!-- v5: 카운터 POS 주문·민원 바 + 드로어 -->
@@ -100,9 +100,9 @@
   <!-- v5.3: 홈 메뉴 (PC방에서 살아남기) -->
   <div id="title-screen" class="screen home-screen">
     <div class="title-inner home-inner">
-      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.4</div>
+      <div class="title-badge">🕹️ 24석 PC방 알바 서바이벌 · v5.5</div>
       <h1 class="title-logo home-logo"><span class="neon-cyan">PC방에서</span> <span class="neon-pink">살아남기</span></h1>
-      <p class="title-sub">🕹️ 동적 조이스틱 · 🍳 직접 조리 · 🛠️ 직접 수리 · 🪪 22:00 신분증 컷</p>
+      <p class="title-sub">🕹️ 조이스틱 · 🍳 조리 · 🛠️ 수리 · 🪪 22:00 신분증 컷 · 🤡 빌런 5종 · 🪑 좌석 확장</p>
       <div class="home-chips">
         <div class="hchip"><small>최고 일차</small><b id="t-best-day">0일차</b></div>
         <div class="hchip"><small>누적 보유금</small><b id="t-total">₩0</b></div>
@@ -110,7 +110,7 @@
       </div>
       <button id="btn-start" class="btn btn-primary btn-big" type="button">▶ 출근하기</button>
       <div class="home-grid">
-        <button id="btn-home-shop" class="btn btn-ghost home-btn" type="button">🏪 고용 상점</button>
+        <button id="btn-home-shop" class="btn btn-ghost home-btn" type="button">🏪 상점 · 확장</button>
         <button id="btn-home-guide" class="btn btn-ghost home-btn" type="button">📖 게임 방법</button>
         <button id="btn-home-mute" class="btn btn-ghost home-btn" type="button">🔊 소리 ON</button>
         <button id="btn-reset-day" class="btn btn-ghost home-btn hidden" type="button">1일차부터 다시 출근</button>
@@ -131,6 +131,8 @@
         <div class="gstep"><b>🍳 직접 조리</b><span>카운터 POS에서 주문 확인 → 조리실 가스레인지 앞에서 물 붓기·재료·불 끄기! 음료는 꾹 눌러 빠르게 따르기!</span></div>
         <div class="gstep"><b>🛠️ 직접 수리</b><span>민원이 오면 해당 좌석으로 가서 🛠️ 수리! 재부팅·장비교체·에어컨·소음주의·영수증 미니게임.</span></div>
         <div class="gstep"><b>🪪 22:00 신분증 검사</b><span>10시 방송 후 안 나간 손님 전수 검사! 2008.01.01 이전 출생 = 성인, 미성년·위조는 입장/퇴실 컷!</span></div>
+        <div class="gstep"><b>🤡 진상 빌런 5종</b><span>아줌마 외부 음식 · 키보드 난장판 · 게임 데타 · 유해 사이트(모자이크) · 잼민이 질주! 가까이 가서 대응 버튼으로 직접 미니게임을 해결하면 보너스 +₩2,000!</span></div>
+        <div class="gstep"><b>🪑 좌석 확장</b><span>1일차엔 A열(1~5번) 5석만 오픈! 🏪 상점·확장 탭에서 B열(6~10번)·C열(11~17번)·D열(18~24번)을 넓혀 24석 만석 PC방으로 키워요!</span></div>
       </div>
       <button id="guide-ok" class="btn btn-primary guide-ok" type="button">알겠어요!</button>
     </div>
@@ -253,6 +255,24 @@
     </div>
   </div>
 
+  <!-- 🤡 v5.5: 진상 빌런 직접 대응 미니게임 모달 (외부 음식 / 키보드 난장판 / 게임 데타 / 유해 사이트 모자이크 / 잼민이 제지) -->
+  <div id="villain-modal" class="modal hidden">
+    <div class="vil-wrap">
+      <div class="vil-head">
+        <div class="vil-title"><span id="vil-icon">🍱</span> <span id="vil-name">진상 빌런</span> <span id="vil-seat" class="vil-seat">1번석</span></div>
+        <button id="vil-close" class="vil-close" type="button" aria-label="대응 닫기">✕</button>
+      </div>
+      <div class="vil-steps" id="vil-steps"></div>
+      <div class="vil-stage" id="vil-stage"></div>
+      <div class="vil-hint" id="vil-hint">…</div>
+      <div class="vil-pause">⏸ 대응하는 동안 시간·인내심·빌런 타이머는 잠깐 멈춰요!</div>
+      <div class="vil-result hidden" id="vil-result">
+        <div class="vil-stamp" id="vil-stamp">대응 완료!</div>
+        <div class="vil-rsub" id="vil-rsub"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Settlement modal -->
   <div id="settle-modal" class="modal hidden">
     <div class="settle-wrap">
@@ -273,17 +293,34 @@
     </div>
   </div>
 
-  <!-- v5: 직원 고용 상점 -->
+  <!-- v5.5: 상점 · 확장 (직원 고용 탭 + 좌석 확장 탭) -->
   <div id="shop-modal" class="modal hidden">
     <div class="shop-wrap">
       <div class="shop-head">
-        <div class="shop-title">🏪 직원 고용 상점</div>
+        <div class="shop-title">🏪 상점 · 확장</div>
         <button id="shop-close" class="shop-close" type="button" aria-label="상점 닫기">✕</button>
       </div>
       <div class="shop-wallet"><span>💰 보유 자금</span><b id="shop-wallet-val">₩0</b></div>
-      <div class="shop-note">⏸ 상점을 여는 동안 알바는 잠시 멈춰요 · 고용한 직원은 <b>영구 출근</b>!</div>
+      <div class="shop-tabs">
+        <button id="shop-tab-staff" class="shop-tab on" type="button">🧑‍💼 직원 고용</button>
+        <button id="shop-tab-extend" class="shop-tab" type="button">🪑 좌석 확장</button>
+      </div>
+      <div class="shop-note">⏸ 상점을 여는 동안 알바는 잠시 멈춰요 · 고용한 직원은 <b>영구 출근</b> · 좌석 확장은 <b>영구 해금</b>!</div>
       <div id="shop-list" class="shop-list"></div>
       <div class="shop-foot">정산할 때 오늘 번 돈이 보유 자금(지갑)에 차곡차곡 쌓여요!</div>
+    </div>
+  </div>
+
+  <!-- v5.5: 1일차부터 다시 출근 확인 (좌석 확장 해금 초기화 안내) -->
+  <div id="reset-confirm" class="modal hidden">
+    <div class="hc-wrap">
+      <div class="hc-ico">🔄</div>
+      <div class="hc-title">1일차부터 다시 출근할까요?</div>
+      <div class="hc-sub">최고 일차와 <b>좌석 확장 해금(A~D열)</b>이 초기화돼요.<br />보유금·고용 직원·최고 수령액은 그대로 저장돼요!</div>
+      <div class="hc-actions">
+        <button id="rc-cancel" class="btn btn-ghost" type="button">계속 하기</button>
+        <button id="rc-ok" class="btn btn-primary" type="button">🔄 초기화하고 1일차로</button>
+      </div>
     </div>
   </div>
 
