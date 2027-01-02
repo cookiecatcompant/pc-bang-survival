@@ -889,7 +889,32 @@ function makeKidLookV6() {
   l.eyes = 'round'; l.brow = 'flat'; l.mouth = pick(['smile', 'grin']);
   return l;
 }
-function makeGuestData(cfg) {
+/* v6.0.4 (#16010): 가족 유형별 외형 — 입장 때 딱 한 번 적용되고 퇴장까지 바뀌지 않는다 */
+const ARCHETYPE_FAMILY_LABEL = { base: '일반 성인', kid: '잼민이', aju: '아줌마', teen: '비행청소년', bj: 'BJ', couple: '커플' };
+function applyArchetypeLook(fam, look) {
+  const l = cloneLook(look || MAEUL);
+  if (fam === 'aju') return cloneLook(AJUMMA_LOOK);          // 파마머리 + 꽃무늬 조끼(옵션은 lookOpts)
+  if (fam === 'teen') {
+    l.shirtHex = pick(['#1c1f2e', '#3a1f2e', '#2a2a3a', '#41203a']); l.pantsHex = '#2b2f3a';
+    l.hairStyle = pick(['short', 'bowl']); l.hairHex = '#16161c'; l.hairName = '검정';
+    const cap = pick([['#ff3b5c', '빨강'], ['#22232b', '검정'], ['#2f7bff', '파랑']]);
+    l.capHex = cap[0]; l.capName = cap[1]; l.beanieHex = null;
+    l.eyes = 'sharp'; l.brow = 'sly'; l.mouth = 'smirk'; l.beard = 'none';
+    return l;
+  }
+  if (fam === 'bj') {
+    l.shirtHex = pick(['#ff5fa2', '#9b5cff', '#35c9ff', '#ffd23f']); l.capHex = null; l.capName = null; l.beanieHex = null;
+    l.glasses = 'none'; l.beard = 'none';
+    return l;
+  }
+  if (fam === 'couple') {
+    l.shirtHex = pick(['#ff8fd0', '#ffb3d1', '#ff6fa5']); l.beard = 'none'; l.beanieHex = null;
+    return l;
+  }
+  return l;
+}
+function makeGuestData(cfg, opts) {
+  opts = opts || {};
   const roll = Math.random();
   let type;
   if (roll < cfg.adultRate) type = 'adult';
@@ -909,8 +934,27 @@ function makeGuestData(cfg) {
       if (inKid && Math.random() < ((z0 && z0.id === 'kid') ? 0.72 : 0.55)) { kid = true; look = makeKidLookV6(); type = 'minor'; }
     }
   } catch (e) {}
+  // v6.0.4 (#16010): 디버그/검증용 가족 유형 강제(opts.family) — 일반 입장은 아래에서 랜덤 배정
+  if (opts.family === 'kid') { kid = true; type = 'minor'; look = makeKidLookV6(); }
+  else if (opts.family) { kid = false; }
   if (!kid && type === 'minor' && Math.random() < 0.3) look.beard = Math.random() < 0.5 ? 'mustache' : 'marker'; // 2010년생인데 수염?!
   if (kid) look.beard = 'none';
+  /* v6.0.4 (#16010): 🧬 입장 시 정체성(가족 유형) 고정 — 퇴장할 때까지 절대 바뀌지 않는다!
+     base(일반 성인) · kid(잼민이) · aju(아줌마) · teen(비행청소년) · bj(BJ) · couple(커플) */
+  let family = 'base';
+  if (kid) family = 'kid';
+  else if (opts.family && opts.family !== 'kid') family = opts.family;
+  else {
+    let gm0 = 0; try { gm0 = gameMinutesAt(S.time); } catch (e) {}
+    if (gm0 >= 21 * 60 && type === 'minor' && Math.random() < 0.65) family = 'teen';
+    else if (type !== 'minor') {
+      const r = Math.random();
+      if (r < 0.24) family = 'aju';
+      else if (gm0 >= 16 * 60 && r < 0.38) family = 'bj';
+      else if (gm0 >= 16 * 60 && r < 0.50) family = 'couple';
+    }
+  }
+  if (family === 'aju' || family === 'teen' || family === 'bj' || family === 'couple') look = applyArchetypeLook(family, look);
   const claimedName = pick(SURNAMES) + pick(GIVEN);
   let idName = claimedName;
   let photoLook = cloneLook(look);
@@ -924,7 +968,9 @@ function makeGuestData(cfg) {
   const backDigit = birth.y < 2000 ? (Math.random() < 0.5 ? 1 : 2) : (Math.random() < 0.5 ? 3 : 4);
   const addr = randomAddress();
   return {
-    type: type, kid: kid, look: look, claimedName: claimedName, idName: idName, photoLook: photoLook, birth: birth,
+    type: type, kid: kid, family: family, archetype: (family === 'base' ? 'adult' : family),
+    look: look, lookOpts: (family === 'aju' ? { apronHex: 0xd94a8a, badgeText: null, flowers: AJUMMA_FLOWERS } : null),
+    claimedName: claimedName, idName: idName, photoLook: photoLook, birth: birth,
     idNum: idNumberStr(birth, backDigit),
     addr: addr.text, seal: addr.seal, region: addr.region, city: addr.city,
     correctPass: type === 'adult'
@@ -2970,11 +3016,15 @@ function syncAlbaCarry() { alba.carry = (alba.carryTray && alba.carryTray.length
 function findCarriedForSeat(seat) {
   if (!seat || !alba.carryTray || !alba.carryTray.length) return null;
   if (!seat.order || seat.state !== 'waiting') return null;
-  const o = seat.order;
-  if (o.status !== 'carried') return null;
-  let idx = alba.carryTray.indexOf(o);
-  if (idx < 0 && o.item) idx = alba.carryTray.findIndex(function (x) { return x.status === 'carried' && x.item && x.item.id === o.item.id; });
-  return idx >= 0 ? alba.carryTray[idx] : null;
+  const list = (typeof seatOutstandingOrders === 'function') ? seatOutstandingOrders(seat) : [seat.order];
+  for (let k = 0; k < list.length; k++) {
+    const o = list[k];
+    if (!o || o.status !== 'carried') continue;
+    let idx = alba.carryTray.indexOf(o);
+    if (idx < 0 && o.item) idx = alba.carryTray.findIndex(function (x) { return x.status === 'carried' && x.item && x.item.id === o.item.id; });
+    if (idx >= 0) return alba.carryTray[idx];
+  }
+  return null;
 }
 function removeCarriedOrder(order) {
   if (!alba.carryTray) return;
@@ -3995,15 +4045,15 @@ function poseSeated(c, seat) {
 /* ---------------------------------------------------------
    문 앞 손님 (신분증 검사 대기)
    --------------------------------------------------------- */
-function spawnGuest() {
+function spawnGuest(opts) {
   const cfg = S.cfg;
   const used = {};
   S.guests.forEach((g) => { used[g.slot] = true; });
   let slot = -1;
   for (let i = 0; i < L.guestSpots.length; i++) if (!used[i]) { slot = i; break; }
   if (slot < 0) return;
-  const data = makeGuestData(cfg);
-  const group = buildChar(data.look, {});
+  const data = makeGuestData(cfg, opts || undefined);
+  const group = buildChar(data.look, data.lookOpts || {});
   if (data.kid) { try { group.scale.setScalar(KID_SCALE); } catch (e) {} }   // v6.0 (#15651): 잼민이 손님 — 작은 체형!
   scene.add(group);
   const sp = L.guestSpots[slot];
@@ -4109,6 +4159,7 @@ function updateWatchdog(dt) {
       c.stayT = rnd(S.cfg.stayMin, S.cfg.stayMax); c.stayMax = c.stayT;
       c.ordersLeft = rndInt(1, 2); c.willOrder = true; c.orderWait = S.cfg.orderWaitBefore(); c.phase = 0;
       if (S.night && c.preNight && !c.check) assignSeatCheck(seat);
+      if (c._pendingVillain) startPendingVillain(seat);
       spawnFloat('🪑 자리 도착!', [seat.x, 1.6, seat.z], '#9fe8ff', 0.9);
     }
   }
@@ -4144,16 +4195,19 @@ function spawnCustomerAtSeat(seat, guest) {
   const cust = {
     id: ++S.custSeq, seat, look: guest.look || guest.data.look, data: guest.data || guest,
     group: guest.group, refs: guest.refs,
+    family: (guest.data && guest.data.family) || 'base',
     state: 'entering', x: guest.x, z: guest.z, yaw: Math.PI, phase: rnd(0, 6),
     path: [], orderWait: 0, angry: null, eatT: 0, bobT: rnd(0, 6), check: null,
-    stayT: 0, stayMax: 0, ordersLeft: 0, ordersTotal: 0, willOrder: false,
-    preNight: !S.night, kioskDone: !guest.free, kioskT: 0,
-    complainTimer: S.cfg.complainFirst(), _eatFxT: 0
+    stayT: 0, stayMax: 0, ordersLeft: 0, ordersTotal: 0, complaintsTotal: 0, villainActsTotal: 0, willOrder: false,
+    preNight: !S.night, kioskDone: !guest.free || !!guest._walkIn, kioskT: 0,
+    complainTimer: S.cfg.complainFirst(), _eatFxT: 0,
+    _pendingVillain: guest._pendingVillain || null,
+    _enterSpeed: guest._walkIn ? 2.9 : 0
   };
   if (guest.hit && guest.hit.parent) guest.hit.parent.remove(guest.hit);
   // 22:00 전 자유입장 손님은 입구 키오스크에서 잠깐 결제 연출 후 자리로 걸어간다
   let route;
-  if (guest.free) {
+  if (guest.free && !guest._walkIn) {
     const kp = L.kioskRoute;
     route = findPath(cust.x, cust.z, kp.x, kp.z);
     route.push({ x: kp.x, z: kp.z, kiosk: true });
@@ -4182,8 +4236,9 @@ function spawnCustomerAtSeat(seat, guest) {
 function startLeaving(seat, reason, exitDoor) {
   const c = seat.customer;
   if (!c) return;
-  if (seat.order) { const o = seat.order; try { cancelOrder(o); } catch (e) {} }
-  if (seat.complaint) { seat.complaint.status = 'gone'; dropComplaintItem(seat.complaint); seat.complaint = null; }
+  // v6.0.4: 미완료 주문·민원이 여러 개(빌런 손님 2개)일 수 있으니 전부 정리
+  try { seatOutstandingOrders(seat).forEach(function (o) { cancelOrder(o); }); } catch (e) {}
+  clearSeatComplaints(seat);
   if (c._mgrClaim) { c._mgrClaim = null; }
   seat.customer = null;
   seat.state = 'dirty';
@@ -4218,6 +4273,142 @@ function updateLeavers(dt) {
 /* =========================================================
    v5: 카운터 POS 대기열 (주문 + 민원) · 손님 민원 · 직원 고용/출근
    ========================================================= */
+/* =========================================================
+   v6.0.4 (#16020) 🧾 한 손님(좌석)당 상한 — 은섭 확정 규칙!
+     · 일반 손님 : 음식 주문 1개 · 민원 1개 · 빌런짓 0개
+     · 빌런 손님 : 음식 주문 2개 · 민원 2개 · 빌런짓 1개
+       (빌런 손님 = 지금 빌런/진상 상태이거나 빌런 패밀리 유형으로 지정된 손님)
+   - '미완료 개수'는 실제 S.orders / S.complaints(queued) / 활성 villain·angry 기준으로 센다.
+   - 모든 생성 경로(startOrder · issueComplaint · spawnVillainAt · 워크인)는 이 헬퍼 하나만 본다.
+   ========================================================= */
+const SEAT_CAPS = {
+  normal: { orders: 1, complaints: 1, villainActs: 0 },
+  villain: { orders: 2, complaints: 2, villainActs: 1 }
+};
+function isVillainGuest(c) {
+  if (!c) return false;
+  return !!(c.angry || c.villain || c.villainFamily);
+}
+function seatOfArg(seatOrId) {
+  if (seatOrId === null || seatOrId === undefined) return null;
+  if (typeof seatOrId === 'number') return S.seats[seatOrId - 1] || null;
+  if (seatOrId.customer !== undefined) return seatOrId;
+  return null;
+}
+function seatCaps(seatOrId) {
+  const seat = seatOfArg(seatOrId);
+  return (seat && isVillainGuest(seat.customer)) ? SEAT_CAPS.villain : SEAT_CAPS.normal;
+}
+function seatOutstandingOrders(seatOrId) {
+  const seat = seatOfArg(seatOrId);
+  const out = [];
+  if (!seat) return out;
+  for (let i = 0; i < S.orders.length; i++) {
+    const o = S.orders[i];
+    if (o.seatId === seat.id && o.status !== 'done' && o.status !== 'dead') out.push(o);
+  }
+  return out;
+}
+function seatOldestOutstandingOrder(seatOrId) {
+  const list = seatOutstandingOrders(seatOrId);
+  return list.length ? list[0] : null;
+}
+function seatOrderCount(seatOrId) { return seatOutstandingOrders(seatOrId).length; }
+function seatQueuedComplaints(seatOrId) {
+  const seat = seatOfArg(seatOrId);
+  const out = [];
+  if (!seat) return out;
+  for (let i = 0; i < S.complaints.length; i++) {
+    const cp = S.complaints[i];
+    if (cp.seatId === seat.id && cp.status === 'queued') out.push(cp);
+  }
+  return out;
+}
+function seatComplaintCount(seatOrId) { return seatQueuedComplaints(seatOrId).length; }
+function seatVillainActCount(seatOrId) {
+  const seat = seatOfArg(seatOrId);
+  const c = seat && seat.customer;
+  if (!c) return 0;
+  return (c.angry ? 1 : 0) + (c.villain ? 1 : 0);
+}
+function seatCapInfo(seatOrId) {
+  const seat = seatOfArg(seatOrId);
+  const c = seat && seat.customer;
+  return {
+    seatId: seat ? seat.id : null, villainGuest: isVillainGuest(c), family: c ? customerFamilyOf(c) : null,
+    caps: seatCaps(seat), orders: seatOrderCount(seat), complaints: seatComplaintCount(seat), villainActs: seatVillainActCount(seat),
+    totals: c ? { orders: c.ordersTotal || 0, complaints: c.complaintsTotal || 0, villainActs: c.villainActsTotal || 0 } : null,
+    isKid: !!(c && c.data && c.data.kid), scale: (c && c.group && c.group.scale) ? +c.group.scale.x.toFixed(3) : null
+  };
+}
+// 동시 상한(미완료 개수) + 방문당 총량 상한을 함께 확인
+function canAddOrderForSeat(seatOrId) {
+  const seat = seatOfArg(seatOrId), c = seat && seat.customer;
+  if (!c) return false;
+  const caps = seatCaps(seat);
+  return seatOrderCount(seat) < caps.orders && (c.ordersTotal || 0) < caps.orders;
+}
+function canAddComplaintForSeat(seatOrId) {
+  const seat = seatOfArg(seatOrId), c = seat && seat.customer;
+  if (!c) return false;
+  const caps = seatCaps(seat);
+  return seatComplaintCount(seat) < caps.complaints && (c.complaintsTotal || 0) < caps.complaints;
+}
+function canAddVillainActForSeat(seatOrId) {
+  const seat = seatOfArg(seatOrId), c = seat && seat.customer;
+  if (!c) return false;
+  return seatVillainActCount(seat) < SEAT_CAPS.villain.villainActs && (c.villainActsTotal || 0) < SEAT_CAPS.villain.villainActs;
+}
+function syncSeatComplaint(seat) {
+  if (!seat) return null;
+  const q = seatQueuedComplaints(seat);
+  if (!q.length) seat.complaint = null;
+  else if (!seat.complaint || seat.complaint.status !== 'queued' || q.indexOf(seat.complaint) < 0) seat.complaint = q[0];
+  return seat.complaint;
+}
+function clearSeatComplaints(seat) {
+  if (!seat) return;
+  for (let i = S.complaints.length - 1; i >= 0; i--) {
+    const cp = S.complaints[i];
+    if (cp.seatId === seat.id) { cp.status = 'gone'; S.complaints.splice(i, 1); }
+  }
+  if (seat.complaint) seat.complaint.status = 'gone';
+  seat.complaint = null;
+}
+function seatHasOutstandingOrder(seat, o) {
+  return !!(seat && o && o.seatId === seat.id && o.status !== 'done' && o.status !== 'dead' && S.orders.indexOf(o) >= 0);
+}
+function customerFamilyOf(c) {
+  if (!c) return null;
+  if (c.data && c.data.family) return c.data.family;
+  if (c.data && c.data.kid) return 'kid';
+  return 'base';
+}
+function applyCustomerIdentityScale(c) {
+  try { if (c && c.group && c.group.scale) c.group.scale.setScalar((c.data && c.data.kid) ? KID_SCALE : 1); } catch (e) {}
+}
+/* v6.0.4 (#16010): 입장 때 정해진 가족 유형과 같은 패밀리의 빌런짓만 허용 */
+function seatCanDoVillainKind(seat, kind, opts) {
+  const c = seat && seat.customer;
+  if (!c) return false;
+  const fam = VILLAIN_FAMILY[kind] || (VILLAIN_DEFS[kind] && VILLAIN_DEFS[kind].family) || 'base';
+  if (customerFamilyOf(c) !== fam) return false;
+  // 🥷 몰래 들어온 잼민이(sneak)는 입장 때부터 비니+꼬마 모습으로 들어온 잠입 전용 — 일반 잼민이 손님에게 sneak을 붙이지 않는다
+  if (kind === 'running_kid' && opts && opts.sneak && !(c.data && c.data.sneak)) return false;
+  return true;
+}
+/* v6.0.4: 문으로 걸어 들어온 빌런 침입자가 자리에 앉는 순간 빌런짓 시작 */
+function startPendingVillain(seat) {
+  const c = seat && seat.customer;
+  if (!c || !c._pendingVillain) return null;
+  const pv = c._pendingVillain;
+  c._pendingVillain = null;
+  c.stayT = rnd(S.cfg.stayMin, S.cfg.stayMax); c.stayMax = c.stayT;
+  c.ordersLeft = rndInt(1, 2); c.willOrder = true; c.orderWait = rnd(6, 12);
+  c.complainTimer = S.cfg.complainFirst();
+  if (S.angries >= S.cfg.maxAngry) { c.willOrder = false; return null; }   // 한도 초과 시 일반 손님으로
+  return spawnVillainAt(pv.kind, seat, pv);
+}
 function queuedComplaints() { return S.complaints.filter(function (c) { return c.status === 'queued'; }); }
 // 카운터 POS 대기열: 주문(queued) + 민원(queued) 도착순 합본
 function posQueue() {
@@ -4238,15 +4429,19 @@ function posQueue() {
 
 /* ---------- 손님 민원 접수 ---------- */
 function issueComplaint(seat) {
-  const c = seat.customer;
-  if (!c || c.angry || c.villain || seat.complaint) return null;
+  const c = seat && seat.customer;
+  if (!c) return null;
+  // v6.0.4: 손님당 민원 상한 — 일반 1개 · 빌런 2개 (미완료 민원 개수 기준 + 방문당 총량)
+  //   빌런 손님은 빌런짓(활성 villain/angry)과 별개 축이므로 민원도 최대 2개까지 허용!
+  if (!canAddComplaintForSeat(seat)) return null;
   const def = pickComplaintDef();   // v5.6: 타임존별 민원 가중치 (잼민이 타임 = 소음 민원 ↑)
   const label = (typeof def.label === 'function') ? def.label() : def.label;
   const comp = {
-    id: ++S.complainSeq, seatId: seat.id, type: def.id, icon: def.icon, label: label, solve: def.solve, tip: def.tip,
+    id: ++S.complainSeq, seatId: seat.id, custId: c.id, type: def.id, icon: def.icon, label: label, solve: def.solve, tip: def.tip,
     patience: S.cfg.complainPatience, patienceMax: S.cfg.complainPatience, t0: S.time, status: 'queued'
   };
-  seat.complaint = comp;
+  c.complaintsTotal = (c.complaintsTotal || 0) + 1;
+  if (!seat.complaint || seat.complaint.status !== 'queued') seat.complaint = comp;
   S.complaints.push(comp);
   S.posNewT = 1.8;
   alba.surpriseT = 0.4;
@@ -4265,11 +4460,12 @@ function resolveComplaint(cid, by, opts) {
   if (!comp) return false;
   const seat = S.seats[comp.seatId - 1];
   if (!seat || !seat.customer || seat.customer.angry || seat.customer.villain) {
-    comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; dropComplaintItem(comp); return false;
+    comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; dropComplaintItem(comp); if (seat) syncSeatComplaint(seat); return false;
   }
   comp.status = 'done';
   if (seat.complaint === comp) seat.complaint = null;
   dropComplaintItem(comp);
+  syncSeatComplaint(seat);
   S.stats.complaints = (S.stats.complaints || 0) + 1;
   const tip = comp.tip || 600;
   // v5.2: 알바가 직접 수리 미니게임으로 해결하면 — 콤보 + 무실수 보너스 팁!
@@ -4300,6 +4496,7 @@ function complaintTimeout(comp) {
   const seat = S.seats[comp.seatId - 1];
   if (seat && seat.complaint === comp) seat.complaint = null;
   dropComplaintItem(comp);
+  if (seat) syncSeatComplaint(seat);
   S.stats.complaintMissed = (S.stats.complaintMissed || 0) + 1;
   S.combo = 0; updateComboHud();
   try { Sound.fail(); } catch (e) {}
@@ -4321,7 +4518,7 @@ function updateComplaints(dt) {
     const comp = S.complaints[i];
     if (comp.status !== 'queued') { S.complaints.splice(i, 1); continue; }
     const seat = S.seats[comp.seatId - 1];
-    if (!seat || !seat.customer) { comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; S.complaints.splice(i, 1); continue; }
+    if (!seat || !seat.customer) { comp.status = 'gone'; if (seat && seat.complaint === comp) seat.complaint = null; S.complaints.splice(i, 1); if (seat) syncSeatComplaint(seat); continue; }
     comp.patience -= dt;
     if (comp.patience <= 0) complaintTimeout(comp);
   }
@@ -4858,7 +5055,7 @@ function cleanerPickJob(st) {
   }
   if (!st.carry && carryCount() === 0) {
     const o = S.orders.find(function (x) { return x.status === 'ready' && x.traySlot >= 0 && (!x._claim || x._claim === st.defId); });
-    if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seat.order === o && seat.state === 'waiting' && seat.customer && !seat.customer.villain && !seat.customer.angry) return { type: 'deliver', order: o, seat: seat }; }
+    if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seatHasOutstandingOrder(seat, o) && seat.state === 'waiting' && seat.customer && !seat.customer.villain && !seat.customer.angry) return { type: 'deliver', order: o, seat: seat }; }
   }
   if (!st.carry) {
     const comp = S.complaints.find(function (c) { return c.status === 'queued' && (!c._claim || c._claim === st.defId); });
@@ -4974,7 +5171,7 @@ function updateCleanerStaff(dt, st) {
     } else if (j.type === 'deliver') {
       const o = st.carry || j.order;
       st.carry = null;
-      if (o && o.status === 'carried' && j.seat && j.seat.order === o && j.seat.state === 'waiting') {
+      if (o && o.status === 'carried' && j.seat && seatHasOutstandingOrder(j.seat, o) && j.seat.state === 'waiting') {
         doDeliver(j.seat, o, st);
         S.stats.staffServed = (S.stats.staffServed || 0) + 1;
       }
@@ -5273,7 +5470,7 @@ function updateTechStaff(dt, st) {
 // 💳 카운터 캐셔: 과자·음료 주문 빠른 자동 서빙 + 카운터 계열(etc) 민원 보조! (약 16~20초 간격)
 function cashierPickJob(st) {
   const o = S.orders.find(function (x) { return x.status === 'queued' && x.item && (x.item.cat === 'snack' || x.item.cat === 'drink') && (!x._claim || x._claim === st.defId); });
-  if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seat.order === o && seat.state === 'waiting' && seat.customer && !seat.customer.villain && !seat.customer.angry) return { type: 'serve', order: o, seat: seat }; }
+  if (o) { const seat = W.seats[o.seatId - 1]; if (seat && seatHasOutstandingOrder(seat, o) && seat.state === 'waiting' && seat.customer && !seat.customer.villain && !seat.customer.angry) return { type: 'serve', order: o, seat: seat }; }
   const comp = S.complaints.find(function (c) { return c.status === 'queued' && c.type === 'etc' && (!c._claim || c._claim === st.defId); });
   if (comp) { const s = W.seats[comp.seatId - 1]; if (s && s.customer && !s.customer.angry && !s.customer.villain) return { type: 'complaint', comp: comp, seat: s }; }
   return null;
@@ -5333,7 +5530,7 @@ function updateCashierStaff(dt, st) {
     if (j.type === 'serve') {
       const o = j.order, seat = j.seat;
       try { delete o._claim; delete o._cashier; } catch (e) {}
-      if (o && o.status === 'cooking' && seat && seat.order === o && seat.state === 'waiting' && seat.customer) {
+      if (o && o.status === 'cooking' && seat && seatHasOutstandingOrder(seat, o) && seat.state === 'waiting' && seat.customer) {
         o.tipMul = (o.tipMul === undefined || o.tipMul > 0.95) ? 0.95 : o.tipMul;
         S.stats.cashierServed = (S.stats.cashierServed || 0) + 1;
         doDeliver(seat, o, st);
@@ -5351,16 +5548,18 @@ function updateCashierStaff(dt, st) {
 function seatOrderPos(seat) { return [seat.x, 1.98, seat.z - 0.05]; }
 
 function startOrder(seat) {
-  const c = seat.customer;
-  if (!c) return;
+  const c = seat && seat.customer;
+  if (!c) return null;
+  // v6.0.4: 손님당 음식 주문 상한 — 일반 1개 · 빌런 2개 (미완료 주문 개수 기준 + 방문당 총량)
+  if (!canAddOrderForSeat(seat)) { c.willOrder = false; return null; }
   const item = pickMenuForOrder();   // v5.6: 타임존별 주문 가중치 (아침 라면·커피 / 잼민이 음료·소떡소떡 …)
   // v5: 손님이 주문하면 좌석이 아니라 '카운터 POS 주문 모니터' 대기열로 딱딱 접수!
   const order = {
-    id: ++S.orderSeq, seatId: seat.id, item,
+    id: ++S.orderSeq, seatId: seat.id, custId: c.id, item,
     status: 'queued', patience: S.cfg.orderPatience, patienceMax: S.cfg.orderPatience,
     burner: -1, traySlot: -1, progress: 0, t0: S.time
   };
-  seat.order = order;
+  if (!seat.order) seat.order = order;   // 대표 주문 = 가장 오래된 미완료 주문 (빌런 손님은 2개까지 동시 가능)
   seat.state = 'waiting';
   c.willOrder = false;
   c.ordersTotal = (c.ordersTotal || 0) + 1;
@@ -5374,6 +5573,7 @@ function startOrder(seat) {
   S.posNewT = 1.8;
   alba.surpriseT = 0.45;   // 알바 놀람 모션
   updatePosUi();
+  return order;
 }
 function cancelOrder(order) {
   const i = S.orders.indexOf(order);
@@ -5390,7 +5590,11 @@ function cancelOrder(order) {
   if (!carryCount()) setBubble('carry', null);
   order.status = 'dead';
   const seat = S.seats[order.seatId - 1];
-  if (seat && seat.order === order && seat.state !== 'dirty') seat.order = null;
+  if (seat) {
+    const rest = seatOldestOutstandingOrder(seat);   // v6.0.4: 다른 미완료 주문이 남아 있으면 대표를 넘긴다
+    if (seat.order === order || !seat.order) seat.order = rest;
+    if (seat.state !== 'dirty' && !seat.order && seat.state === 'waiting' && seat.customer) seat.state = 'seated';
+  }
 }
 function orderLost(seat, why) {
   const order = seat.order;
@@ -5401,8 +5605,8 @@ function orderLost(seat, why) {
     const item = order.item || {};
     const price = Math.max(0, Math.round(item.price || 0));
     cancelOrder(order);
-    seat.order = null;
-    seat.state = 'seated';
+    seat.order = seatOldestOutstandingOrder(seat);   // v6.0.4: 빌런 손님의 다음 미완료 주문이 남아 있으면 유지
+    seat.state = seat.order ? 'waiting' : 'seated';
     c.willOrder = false;
     S.stats.refunds = (S.stats.refunds || 0) + price;
     S.stats.refundCount = (S.stats.refundCount || 0) + 1;
@@ -5707,24 +5911,125 @@ function newVillainCandidates() {
     const st = W.seats[i], c = st.customer;
     if (!c || !Unlock.isOpen(st.id)) continue;        // v5.5: 잠긴 구역엔 절대 스폰 0!
     if (c.angry || c.villain) continue;
+    if (!canAddVillainActForSeat(st)) continue;   // v6.0.4: 빌런짓은 손님당 1개(방문당) — 이미 빌런짓을 했으면 제외
     if (c.check && !c.check.done) continue;
-    if (st.complaint && st.complaint.status === 'queued') continue;
     if (!(st.state === 'seated' || st.state === 'ordering' || st.state === 'waiting')) continue;
     out.push(st);
   }
   return out;
 }
+/* v6.0.4 (#16010): 🚶 정문으로 처음부터 그 가족 모습으로 걸어 들어와 빌런짓을 벌이는 '빌런 침입자'
+   - 잼민이 빌런은 잼민이 손님에게만! 앉아 있는 성인 손님을 잼민이로 변신시키지 않는다.
+   - 가족이 맞는 착석 손님이 없으면 새 잼민이(꼬마 R6 · scale 0.62)·아줌마·비행청소년·BJ·커플이
+     입구 문으로 걸어 들어와 자리에 앉은 뒤 바로 빌런짓! (🥷 몰래 잼민이도 입장 때부터 비니+꼬마) */
+function pendingVillainWalkIns() {
+  let n = 0;
+  for (let i = 0; i < W.seats.length; i++) { const c = W.seats[i].customer; if (c && c._pendingVillain) n++; }
+  return n;
+}
+function makeWalkInGuestData(fam, sneak) {
+  const base = makeGuestData(S.cfg, { family: fam === 'kid' ? 'kid' : (fam === 'base' ? 'base' : fam) });
+  base.family = fam;
+  base.archetype = fam === 'base' ? 'adult' : fam;
+  base.type = (fam === 'kid' || fam === 'teen') ? 'minor' : 'adult';
+  base.correctPass = true;
+  base.sneak = false;
+  if (fam === 'kid') {
+    base.kid = true;
+    base.look = makeKidLookV6();
+    base.lookOpts = null;
+    if (sneak) {   // 🥷 몰래 들어온 잼민이 — 입장 때부터 검정 비니 + 어두운 후드 + 꼬마 체형!
+      base.sneak = true;
+      base.look.capHex = null; base.look.capName = null;
+      base.look.beanieHex = '#15161f'; base.look.shirtHex = '#232838'; base.look.pantsHex = '#1a1d2b';
+    }
+  } else if (fam === 'aju') {
+    base.kid = false; base.lookOpts = { apronHex: 0xd94a8a, badgeText: null, flowers: AJUMMA_FLOWERS };
+  } else { base.kid = false; base.lookOpts = null; }
+  base.photoLook = cloneLook(base.look);
+  return base;
+}
+function spawnVillainWalkIn(sel) {
+  if (S.mode !== 'playing') return null;
+  const kind = (sel && sel.kind && VILLAIN_DEFS[sel.kind]) ? sel.kind : 'angry';
+  const fam = VILLAIN_FAMILY[kind] || 'base';
+  const sneak = !!(sel && sel.sneak);
+  const emptySeat = S.seats.find(function (s) { return s.state === 'empty' && !s.customer && Unlock.isOpen(s.id); });
+  if (!emptySeat) return null;
+  const data = makeWalkInGuestData(fam, sneak);
+  const group = buildChar(data.look, data.lookOpts || {});
+  if (data.kid) { try { group.scale.setScalar(KID_SCALE); } catch (e) {} }
+  scene.add(group);
+  group.position.set(L.doorSpawn.x, 0, L.doorSpawn.z);
+  group.rotation.y = -Math.PI * 0.5;
+  const pv = { kind: kind, sneak: sneak };
+  const guest = {
+    id: ++S.guestSeq, slot: -1, data: data, group: group, refs: group.userData.refs,
+    x: L.doorSpawn.x, z: L.doorSpawn.z, yaw: Math.PI, phase: rnd(0, 6), path: [],
+    state: 'passed', patience: 90, maxPatience: 90, free: true, _walkIn: true, _pendingVillain: pv
+  };
+  try { Sound.doorBell(); } catch (e) {}
+  S.guests.push(guest);
+  trySeatPassedGuests();
+  let seatedSeat = null;
+  for (let i = 0; i < W.seats.length; i++) { const c = W.seats[i].customer; if (c && c._pendingVillain === pv) { seatedSeat = W.seats[i]; break; } }
+  if (!seatedSeat) {
+    const gi = S.guests.indexOf(guest);
+    if (gi >= 0) S.guests.splice(gi, 1);
+    try { scene.remove(group); } catch (e) {}
+    return null;
+  }
+  return { kind: kind, seatId: seatedSeat.id, walkIn: true, sneak: sneak };
+}
+function pickVillainKindForFamilies(fams) {
+  const gmin = gameMinutesAt(S.time);
+  const nightMin = S.cfg.nightMin || TIME_SCALE.nightMin;
+  const set = {};
+  (fams || []).forEach(function (f) { if (f) set[f] = true; });
+  const w = villainWeightMap();
+  const avail = VILLAIN_ORDER.filter(function (k) {
+    if (!set[VILLAIN_FAMILY[k] || 'base']) return false;
+    if (!villainAvailable(k, gmin)) return false;
+    if (k === 'running_kid' && gmin >= nightMin) return false;
+    return true;
+  });
+  if (!avail.length) return null;
+  let total = 0;
+  const ws = avail.map(function (k) { const x = Math.max(0.01, w[k] === undefined ? 1 : w[k]); total += x; return x; });
+  let r = Math.random() * total, kind = avail[avail.length - 1];
+  for (let i = 0; i < avail.length; i++) { r -= ws[i]; if (r <= 0) { kind = avail[i]; break; } }
+  return { kind: kind, sneak: false };
+}
 function trySpawnAngry(forceKind) {
   if (S.mode !== 'playing') return null;
-  if (S.angries >= S.cfg.maxAngry) return null;
+  if (S.angries + pendingVillainWalkIns() >= S.cfg.maxAngry) return null;
   const candidates = newVillainCandidates();
-  if (candidates.length === 0) return null;
-  const seat = pick(candidates);
-  let sel;
-  if (forceKind === 'sneak_kid') sel = { kind: 'running_kid', sneak: true };
-  else if (forceKind) sel = { kind: forceKind, sneak: false };
-  else sel = pickVillainKind();   // v5.5.1: 시간대 분기(21:59까지 일반 잼민이 / 22:00 이후 희귀 몰래 잼민이)
-  return spawnVillainAt(sel.kind, seat, sel);
+  if (forceKind === 'sneak_kid') return spawnVillainWalkIn({ kind: 'running_kid', sneak: true });
+  if (forceKind) {
+    const kind = VILLAIN_DEFS[forceKind] ? forceKind : 'angry';
+    const fam = VILLAIN_FAMILY[kind] || 'base';
+    const match = candidates.filter(function (st) { return customerFamilyOf(st.customer) === fam; });
+    if (match.length) return spawnVillainAt(kind, pick(match), { kind: kind, sneak: false });
+    return spawnVillainWalkIn({ kind: kind, sneak: false });
+  }
+  const sel = pickVillainKind();   // v5.5.1: 시간대 분기(21:59까지 일반 잼민이 / 22:00 이후 희귀 몰래 잼민이)
+  const fam = VILLAIN_FAMILY[sel.kind] || 'base';
+  const match = candidates.filter(function (st) { return customerFamilyOf(st.customer) === fam; });
+  if (match.length) return spawnVillainAt(sel.kind, pick(match), sel);
+  // 가족이 맞는 착석 손님이 없다 → 처음부터 그 가족 모습으로 정문으로 걸어 들어온다 (단, 22시 이후 비행청소년 워크인은 제외)
+  const gmin = gameMinutesAt(S.time);
+  const nightMin = S.cfg.nightMin || TIME_SCALE.nightMin;
+  if (fam !== 'teen' || gmin < nightMin) {
+    const w = spawnVillainWalkIn(sel);
+    if (w) return w;
+  }
+  // 빈자리가 없으면 → 지금 앉아 있는 손님 가족에 맞는 빌런으로 재추첨
+  const alt = pickVillainKindForFamilies(candidates.map(function (st) { return customerFamilyOf(st.customer); }));
+  if (alt) {
+    const m2 = candidates.filter(function (st) { return customerFamilyOf(st.customer) === (VILLAIN_FAMILY[alt.kind] || 'base'); });
+    if (m2.length) return spawnVillainAt(alt.kind, pick(m2), alt);
+  }
+  return null;
 }
 
 /* ---- 빌런 전용 3D 소품: 좌석별 1회 생성 후 kind별 표시/숨김 ---- */
@@ -5836,6 +6141,13 @@ function spawnVillainAt(kind, seat, opts) {
   if (!c) return null;
   if (!VILLAIN_DEFS[kind]) kind = 'angry';
   const def = VILLAIN_DEFS[kind];
+  const fam = VILLAIN_FAMILY[kind] || def.family || 'base';
+  // v6.0.4: 빌런짓 동시 상한 = 1 (활성 villain/angry 1개) + 방문당 1회 — 이미 빌런짓 중이거나 했으면 중복 금지
+  if (!canAddVillainActForSeat(seat)) return null;
+  // v6.0.4: 입장 때 정해진 가족 유형과 다른 패밀리의 빌런짓은 절대 금지 (성인 손님이 잼민이로 변신하는 버그 방지!)
+  if (!seatCanDoVillainKind(seat, kind, opts)) return null;
+  c.villainFamily = fam;   // 이 손님은 퇴장까지 '빌런 손님' 유형 (음식 2 · 민원 2 · 빌런짓 1)
+  c.villainActsTotal = (c.villainActsTotal || 0) + 1;
   const dur = S.cfg.angryDur;
   S.stats.villains = (S.stats.villains || 0) + 1;
   S.angries++;
@@ -5850,7 +6162,7 @@ function spawnVillainAt(kind, seat, opts) {
   const v = { kind: kind, t: dur, dur: dur, quoteT: 4.4, state: 'active', seatId: seat.id };
   c.villain = v;
   if (kind === 'outside_food') {
-    swapCustomerChar(seat, c, AJUMMA_LOOK, { apronHex: 0xd94a8a, badgeText: null, flowers: AJUMMA_FLOWERS });
+    // v6.0.4: 아줌마 외형은 입장 때 이미 고정(aju 가족 손님만 여기 온다) — 여기서 외형을 갈아끼우지 않는다!
     // 아줌마는 자리에서 벌떡 일어나 옆 통로에 서서 반찬통을 흔들며 항의! (꽃무늬 조끼·파마머리·화난 표정이 한눈에)
     const ajx = seat.x + (seat.x < -3.4 ? 1.62 : -1.62), ajz = seat.z + 0.35;
     let ap = circleFree(ajx, ajz, 0.26) ? { x: ajx, z: ajz } : { x: seat.sx, z: seat.sz };
@@ -5883,18 +6195,10 @@ function spawnVillainAt(kind, seat, opts) {
     // 작은 체형(키 축소 R6) 꼬마가 통로를 신나게 질주! (v5.5.1: 22시 이후 희귀 '몰래 들어온 잼민이'는 검정 비니 + 어두운 후드로 변장)
     v.kidWp = null; v.kidRuns = 0;
     v.sneak = !!(opts && opts.sneak);
-    if (v.sneak) {
-      v.quote = pick(SNEAK_KID_QUOTES);
-      try {
-        const ol = cloneLook(c.look || (c.data && c.data.look) || MAEUL);
-        v.origLook = cloneLook(ol);
-        ol.capHex = null; ol.beanieHex = '#15161f'; ol.shirtHex = '#232838'; ol.pantsHex = '#1a1d2b';
-        swapCustomerChar(seat, c, ol, {});
-      } catch (e) {}
-    }
+    if (v.sneak) v.quote = pick(SNEAK_KID_QUOTES);   // v6.0.4: 몰래 잼민이는 입장 때부터 비니+꼬마 모습(정문 잠입) — 외형 변신 없음!
     c.x = seat.sx; c.z = seat.sz;
     c.group.position.set(c.x, 0, c.z);
-    c.group.scale.setScalar(KID_SCALE);
+    applyCustomerIdentityScale(c);   // v6.0.4: 손님 정체성 스케일 유지 (잼민이 0.62 · 성인 1.0)
     try { c.refs.legL.rotation.x = 0; c.refs.legR.rotation.x = 0; c.refs.armL.rotation.x = 0; c.refs.armR.rotation.x = 0; } catch (e) {}
     kidPickWaypoint(c, v);
     Sound.doorBell(); flash('gold', 0.3);
@@ -5912,32 +6216,7 @@ function spawnVillainAt(kind, seat, opts) {
 }
 
 /* ---- v6.0: 패밀리 빌런(잼민이 · 아줌마 · 비행청소년) 외형/등장 연출 ---- */
-function applyKidFormV6(seat, c) {
-  try {
-    const ol = cloneLook(c.look || (c.data && c.data.look) || MAEUL);
-    ol.hairStyle = pick(['short', 'bowl', 'bob']); ol.hairHex = '#16161c'; ol.hairName = '검정';
-    ol.capHex = null; ol.capName = null; ol.glasses = 'none'; ol.beard = 'none';
-    ol.shirtHex = pick(['#ff5a5a', '#35c9ff', '#ffd23f', '#7dffc4', '#ff8fd0']);
-    ol.pantsHex = '#2b3560';
-    swapCustomerChar(seat, c, ol, {});
-    if (c.group && c.group.scale && c.group.scale.setScalar) c.group.scale.setScalar(KID_SCALE);
-  } catch (e) {}
-}
-function applyAjummaFormV6(seat, c) {
-  try { swapCustomerChar(seat, c, AJUMMA_LOOK, { apronHex: 0xd94a8a, badgeText: null, flowers: AJUMMA_FLOWERS }); } catch (e) {}
-}
-function applyTeenFormV6(seat, c) {
-  try {
-    const ol = cloneLook(c.look || (c.data && c.data.look) || MAEUL);
-    ol.shirtHex = pick(['#1c1f2e', '#3a1f2e', '#2a2a3a', '#41203a']);
-    ol.pantsHex = '#2b2f3a';
-    ol.hairStyle = pick(['short', 'bowl']); ol.hairHex = '#16161c'; ol.hairName = '검정';
-    const cap = pick([['#ff3b5c', '빨강'], ['#22232b', '검정'], ['#2f7bff', '파랑']]);
-    ol.capHex = cap[0]; ol.capName = cap[1];
-    ol.eyes = 'sharp'; ol.brow = 'sly'; ol.mouth = 'smirk'; ol.beard = 'none';
-    swapCustomerChar(seat, c, ol, {});
-  } catch (e) {}
-}
+/* v6.0.4 (#16010): 예전 '빌런 스폰 시 손님 외형을 갈아끼우던' applyKidFormV6/applyAjummaFormV6/applyTeenFormV6 는 삭제 — 정체성은 입장 때 고정! */
 function kidHideSpot(seat) {
   const cands = [
     { x: seat.sx + 0.82, z: seat.sz + 0.08 }, { x: seat.sx - 0.82, z: seat.sz + 0.08 },
@@ -5955,7 +6234,7 @@ function spawnFamilyVillain(kind, seat, c, v, def) {
   const fam = VILLAIN_FAMILY[kind] || 'base';
   Sound.slam(); shakeStage(); flash('red', 0.55);
   if (fam === 'kid') {
-    applyKidFormV6(seat, c);
+    // v6.0.4: 잼민이 외형은 입장 때 이미 고정(kid 가족 손님만 여기 온다) — 변신 없음!
     if (kind === 'kid_hide') {
       const hp = kidHideSpot(seat);
       c.x = hp.x; c.z = hp.z; c.yaw = 0.25;
@@ -5988,7 +6267,7 @@ function spawnFamilyVillain(kind, seat, c, v, def) {
     return;
   }
   if (fam === 'aju') {
-    applyAjummaFormV6(seat, c);
+    // v6.0.4: 아줌마 외형은 입장 때 이미 고정(aju 가족 손님만) — 변신 없음!
     if (kind === 'aju_smelly') {
       v.dish = pick(['홍어', '김치', '청국장']);
       v.dishIcon = v.dish === '홍어' ? '🐟' : (v.dish === '김치' ? '🥬' : '🥘');
@@ -6017,7 +6296,7 @@ function spawnFamilyVillain(kind, seat, c, v, def) {
     return;
   }
   if (fam === 'teen') {
-    applyTeenFormV6(seat, c);
+    // v6.0.4: 비행청소년 외형은 입장 때 이미 고정(teen 가족 손님만) — 변신 없음!
     setCharFace(c, 'angry');
     toast(def.icon + ' ' + seat.id + '번 비행청소년: “' + def.quote + '”', 'bad', 1900);
     spawnFloat(def.icon + ' ' + def.short, seatOrderPos(seat), '#ff7b88', 0.95);
@@ -6092,9 +6371,9 @@ function villainSuccess(seat) {
   c.villain = null;
   setCharFace(c, 'normal');
   const famS = VILLAIN_FAMILY[v.kind] || 'base';
-  if (v.kind === 'outside_food' || v.kind === 'aju_smelly' || famS === 'kid' || famS === 'teen') {   // 정중히 안내 후 다시 자리로 (외형·크기 원복)
+  if (v.kind === 'outside_food' || v.kind === 'aju_smelly' || famS === 'kid' || famS === 'teen') {   // 정중히 안내 후 다시 자리로 (v6.0.4: 정체성 스케일 유지 — 잼민이는 꼬마 그대로!)
     try {
-      if (c.group && c.group.scale) c.group.scale.setScalar(1);
+      applyCustomerIdentityScale(c);
       c.x = seat.x; c.z = seat.z; c.yaw = Math.PI; c.group.position.set(seat.x, SEAT_Y, seat.z); poseSeated(c, seat);
     } catch (e) {}
   }
@@ -6117,7 +6396,7 @@ function villainFail(seat) {
   toast('😱 ' + seat.id + '번 [' + def.name + '] ' + (v.sneak ? '단속 실패!' : '대응 실패!') + ' 멘탈 -1', 'bad', 1900);
   c.villain = null;
   hideVillainProps(seat);
-  try { if (c.group) c.group.scale.setScalar(1); } catch (e) {}
+  applyCustomerIdentityScale(c);   // v6.0.4: 외형·스케일은 입장 때 그대로 유지
   if (v.kind === 'running_kid' && v.sneak && v.origLook) { try { swapCustomerChar(seat, c, v.origLook, {}); } catch (e) {} }
   startLeaving(seat, 'villain');
   loseMental(1);
@@ -6138,7 +6417,7 @@ function updateVillainSeat(seat, c, dt) {
       const nearHome = dist2(c.x, c.z, seat.sx, seat.sz) < 1.35;
       if (!nearHome && !circleFree(c.x, c.z, 0.12)) { const q = resolveCircle(c.x, c.z, 0.14); c.x = q.x; c.z = q.z; c.group.position.set(c.x, 0, c.z); }
       if (done) {
-        try { c.group.scale.setScalar(1); } catch (e) {}
+        applyCustomerIdentityScale(c);   // v6.0.4: 잼민이는 꼬마 체형 그대로 자리로 복귀
         c.villain = null;
         setCharFace(c, 'normal');
         poseSeated(c, seat);
@@ -6284,7 +6563,7 @@ function debugSpawnVillain(kind, seatId) {
   if (c.villain) {
     const pv = c.villain;
     c.villain = null; S.angries = Math.max(0, S.angries - 1); hideVillainProps(seat);
-    try { if (c.group) c.group.scale.setScalar(1); c.x = seat.x; c.z = seat.z; c.group.position.set(seat.x, SEAT_Y, seat.z); } catch (e) {}
+    try { applyCustomerIdentityScale(c); c.x = seat.x; c.z = seat.z; c.group.position.set(seat.x, SEAT_Y, seat.z); } catch (e) {}
     if (pv.kind === 'running_kid' && pv.sneak && pv.origLook) { try { swapCustomerChar(seat, c, pv.origLook, {}); } catch (e) {} } else { try { poseSeated(c, seat); } catch (e) {} }
   }
   if (kind === 'sneak_kid') return spawnVillainAt('running_kid', seat, { sneak: true });
@@ -6470,7 +6749,7 @@ function doDeliver(seat, order, by) {
   const gain = baseTip + cookBonus + bonus;
   S.tips += gain;
   seat.state = 'eating';
-  seat.order = null;
+  seat.order = seatOldestOutstandingOrder(seat);   // v6.0.4: 남은 미완료 주문(빌런 손님 2번째 주문)이 있으면 대표로 유지
   seat.eatItem = item;
   seat.customer.eatT = S.cfg.eatTime;
   try { Sound.coin(); } catch (e) {}
@@ -6538,7 +6817,7 @@ function updateSeats(dt) {
           continue;
         }
       }
-      const done = moveWalker(c, dt, 2.1);
+      const done = moveWalker(c, dt, c._enterSpeed || 2.1);
       animateWalker(c, dt, !done);
       if (done) {
         poseSeated(c, seat);
@@ -6551,6 +6830,8 @@ function updateSeats(dt) {
         c.phase = 0;
         // 22:00 방송 전에 들어와 앉은 손님인데 이미 야간이면 즉시 검사 대상
         if (S.night && c.preNight && !c.check) assignSeatCheck(seat);
+        // v6.0.4: 문으로 걸어 들어온 빌런 침입자 — 앉자마자 빌런짓 시작!
+        if (c._pendingVillain) startPendingVillain(seat);
       }
       continue;
     }
@@ -6576,7 +6857,8 @@ function updateSeats(dt) {
       c.complainTimer -= dt;
       if (c.complainTimer <= 0) {
         c.complainTimer = S.cfg.complainEvery();
-        if (!seat.complaint && S.complaints.length < 3) {
+        // v6.0.4: 손님당 민원 상한(일반 1 · 빌런 2) + 방문당 총량 — 상한이면 새 민원 없음
+        if (canAddComplaintForSeat(seat) && (S.complaints.length < 3 || isVillainGuest(c))) {
           if ((c.check && !c.check.done)) { /* 야간 신분증 검사 중엔 민원 보류 */ }
           else issueComplaint(seat);
         }
@@ -6649,7 +6931,11 @@ function updateSeats(dt) {
       c.group.position.y = SEAT_Y + Math.abs(Math.sin(S.tNow * 13)) * 0.02;
       if (c.eatT <= 0) {
         c.eatT = 0;
-        if (c.stayT > 6 && c.ordersLeft > 0) {
+        const pendingO = seatOldestOutstandingOrder(seat);   // v6.0.4: 빌런 손님의 남은 미완료 주문
+        if (pendingO) {
+          seat.order = pendingO; seat.state = 'waiting'; seat.eatItem = null;
+          spawnFloat('🍜 다음 주문 기다리는 중~', [seat.x, 1.76, seat.z], '#9fe8ff', 1.0);
+        } else if (c.stayT > 6 && c.ordersLeft > 0 && canAddOrderForSeat(seat)) {
           // 먹고 나서도 계속 게임하다가 추가 주문!
           c.ordersLeft--;
           c.willOrder = true;
@@ -8011,10 +8297,11 @@ function updateBubbles() {
       });
       continue;
     }
-    // v5: 민원 접수된 좌석은 작은 민원 칩
-    if (seat.complaint && seat.complaint.status === 'queued') {
+    // v5: 민원 접수된 좌석은 작은 민원 칩 (v6.0.4: 빌런 손님 2건이면 ×2 표시)
+    const cqList = (typeof seatQueuedComplaints === 'function') ? seatQueuedComplaints(seat) : [];
+    if (cqList.length) {
       setBubble(id, {
-        html: '<div class="b-chip complaint">🚨 <span class="num">' + num + '번</span> 민원!</div>',
+        html: '<div class="b-chip complaint">🚨 <span class="num">' + num + '번</span> 민원!' + (cqList.length > 1 ? ' ×' + cqList.length : '') + '</div>',
         pos: seatOrderPos(seat), p: 82, onTap: function () { seatTap(seat); }
       });
       continue;
@@ -8267,7 +8554,7 @@ function enterDemoScene() {
     const seat = W.seats[fill[k]];
     if (!seat) continue;
     const data = makeGuestData({ adultRate: 1, minorRate: 0 });
-    const group = buildChar(data.look, {});
+    const group = buildChar(data.look, data.lookOpts || {});
     scene.add(group);
     const cust = {
       seat, look: data.look, data, group, refs: group.userData.refs, state: 'demo',
@@ -10067,8 +10354,9 @@ function seatCandidate(seat) {
     return { kind: 'villain', pri: 0, ico: vdef.icon, lbl: '대응!', sub: vdef.short, fn: function () { openVillainModal(seat); } };
   }
   if (c && c.angry) return { kind: 'calm', pri: 0, ico: '🥤', lbl: '진정!', sub: (c.angry.gauge || 0) + '/3 콕콕', fn: function () { alba.calmSeatId = seat.id; calmTap(seat); } };
-  if (seat.complaint && seat.complaint.status === 'queued') {
-    const cp = seat.complaint;
+  const qcps = (typeof seatQueuedComplaints === 'function') ? seatQueuedComplaints(seat) : (seat.complaint ? [seat.complaint] : []);
+  if (qcps.length) {
+    const cp = qcps[0];
     return { kind: 'repair', pri: 1, ico: '🛠️', lbl: '수리', sub: cp.icon + ' ' + (cp.type === 'lag' ? '재부팅' : cp.type === 'gear' ? '장비교체' : cp.type === 'air' ? '에어컨' : cp.type === 'noise' ? '소음주의' : '고장조치'), fn: function () { openRepairModal(seat, cp); } };
   }
   if (c && c.check && !c.check.done) return { kind: 'check', pri: 2, ico: '🪪', lbl: '신분증', sub: seat.id + '번 · ' + Math.ceil(c.check.t) + '초', fn: function () { openIDModal(c, 'seat'); } };
@@ -12785,7 +13073,14 @@ window.__pcbang = {
   // ---- v6.0 (#15553): 🍽️ 쟁반 멀티 서빙 ----
   CARRY_MAX: CARRY_MAX, carryCount: carryCount, findCarriedForSeat: findCarriedForSeat, doPickup: doPickup, doDeliver: doDeliver, dropCarry: dropCarry, updateCarryHud: updateCarryHud,
   // ---- v6.0 (#15651): 워치독 · 잼민이 손님 룩 · 모드 선택 ----
-  updateWatchdog: updateWatchdog, makeKidLookV6: makeKidLookV6, makeGuestData: makeGuestData, setSelectedMode: setSelectedMode, selectedModeId: selectedModeId
+  updateWatchdog: updateWatchdog, makeKidLookV6: makeKidLookV6, makeGuestData: makeGuestData, setSelectedMode: setSelectedMode, selectedModeId: selectedModeId,
+  // ---- v6.0.4 (#16010/#16020): 한 손님당 상한(일반 1/1/0 · 빌런 2/2/1) + 빌런 정체성(가족 유형) 고정 ----
+  SEAT_CAPS: SEAT_CAPS, isVillainGuest: isVillainGuest, seatCaps: seatCaps, seatCapInfo: seatCapInfo,
+  seatOrderCount: seatOrderCount, seatComplaintCount: seatComplaintCount, seatVillainActCount: seatVillainActCount,
+  seatOutstandingOrders: seatOutstandingOrders, seatQueuedComplaints: seatQueuedComplaints, seatOldestOutstandingOrder: seatOldestOutstandingOrder, seatHasOutstandingOrder: seatHasOutstandingOrder, canAddOrderForSeat: canAddOrderForSeat, canAddComplaintForSeat: canAddComplaintForSeat, canAddVillainActForSeat: canAddVillainActForSeat,
+  spawnVillainAt: spawnVillainAt, seatCanDoVillainKind: seatCanDoVillainKind, customerFamilyOf: customerFamilyOf, ARCHETYPE_FAMILY_LABEL: ARCHETYPE_FAMILY_LABEL,
+  spawnVillainWalkIn: spawnVillainWalkIn, pickVillainKindForFamilies: pickVillainKindForFamilies, pendingVillainWalkIns: pendingVillainWalkIns,
+  applyCustomerIdentityScale: applyCustomerIdentityScale, applyArchetypeLook: applyArchetypeLook, clearSeatComplaints: clearSeatComplaints, startPendingVillain: startPendingVillain
 };
 
 // 시작
