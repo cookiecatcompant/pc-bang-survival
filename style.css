@@ -1156,7 +1156,7 @@ button.vd-key.missing { background: #ff3ea5; border: 2px solid #ffe1f1; color: #
 a.home-btn { text-decoration: none; -webkit-tap-highlight-color: transparent; }
 a.home-btn.hub { border-color: rgba(53, 231, 255, .62); color: #c8f8ff; background: linear-gradient(180deg, rgba(14, 38, 60, .92), rgba(10, 22, 40, .92)); box-shadow: 0 0 16px rgba(53, 231, 255, .22); }
 a.home-btn.hub:active { transform: scale(.96); }
-/* v6.0.6: 🔒 로그인 필수 — 📴 서버 장애/오프라인일 때만 보이는 아주 작은 임시 오프라인 출근 버튼 */
+/* v6.0.6: 📴 로그인 실패·서버 장애/오프라인일 때만 보이는 아주 작은 임시 오프라인 출근 버튼 */
 .auth-offline-bypass { align-self: center; min-height: 30px; padding: 4px 10px; border-radius: 10px; background: transparent; border: 1px dashed rgba(160, 175, 210, .45); color: #93a0c4; font-family: var(--font-body); font-size: 11.5px; line-height: 1.25; touch-action: manipulation; }
 .auth-offline-bypass:active { transform: scale(.97); }
 /* v6.0.6: 🕹️ 홈 '게임 허브' 버튼 (로그인 칩 옆) */
@@ -1168,3 +1168,23 @@ a.hub-chip:active { transform: scale(.96); }
 /* v6.0.7: ✏️ 랭킹 문구 변경(🌙 버틴 일수 · 💰 부유도) — 긴 탭 라벨도 한 줄에 들어가게 */
 #rank-modal .rank-tabs .shop-tab { font-size: 13px; padding: 0 4px; white-space: nowrap; }
 .rank-legend { word-break: keep-all; }
+
+
+/* =========================================================
+   v6.0.8: 🔓 로그인은 선택 + ⚠️ 비로그인 삭제 위험 경고 배너 · 게스트 출근 경고 모달
+   ========================================================= */
+.guest-warn { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 2px; padding: 9px 11px 10px; border-radius: 14px; border: 1.5px solid rgba(255, 176, 46, .72); background: linear-gradient(180deg, rgba(255, 176, 46, .2), rgba(255, 140, 20, .1)); box-shadow: 0 0 16px rgba(255, 176, 46, .2), inset 0 1px 0 rgba(255, 255, 255, .06); touch-action: manipulation; }
+.guest-warn.hidden { display: none !important; }
+.guest-warn-text { margin: 0; color: #ffd98a; font-size: 12.5px; font-weight: 800; line-height: 1.42; word-break: keep-all; text-align: center; }
+.guest-warn-btn { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; background: linear-gradient(180deg, #ffd66b, #ffab2e); color: #2a1600; border: 1.5px solid #fff0b8; box-shadow: 0 3px 0 #a8650a; font-family: var(--font-title); font-size: 15px; letter-spacing: .01em; touch-action: manipulation; }
+.guest-warn-btn:active { transform: scale(.97); }
+
+#guest-start-modal { z-index: 26; }
+.gs-wrap { width: 100%; max-width: 350px; margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; background: rgba(18, 14, 6, .97); border: 1.5px solid rgba(255, 176, 46, .68); border-radius: 22px; padding: 18px 16px 12px; box-shadow: 0 0 28px rgba(255, 176, 46, .16), 0 20px 50px rgba(0, 0, 0, .55); }
+.gs-ico { font-size: 40px; line-height: 1; }
+.gs-title { font-family: var(--font-title); font-size: 22px; color: #ffd98a; }
+.gs-sub { width: 100%; font-size: 14px; font-weight: 800; line-height: 1.45; color: #ffe9bd; word-break: keep-all; background: rgba(255, 176, 46, .16); border: 1px solid rgba(255, 176, 46, .48); border-radius: 12px; padding: 8px 10px; }
+.gs-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 4px; }
+.gs-actions .btn { width: 100%; min-height: 54px; font-size: 18px; border-radius: 16px; }
+.gs-noshow { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 4px 10px; font-size: 12.5px; font-weight: 700; color: #c9b27c; cursor: pointer; touch-action: manipulation; }
+.gs-noshow input { width: 18px; height: 18px; margin: 0; accent-color: #ffb02e; }
