@@ -1,5 +1,10 @@
 /* =========================================================
-   PC방에서 살아남기 — v6.0.6 (오프라인 단일 번들 · 손도면 24석 매장 + 🚬 흡연실)
+   PC방에서 살아남기 — v6.0.7 (오프라인 단일 번들 · 손도면 24석 매장 + 🚬 흡연실)
+   v6.0.7: ✏️ 랭킹·프로필·정산 문구 변경 — 🌙 버틴 일수 · 💰 부유도
+         · 사용자에게 보이는 랭킹 탭·순위표·내 기록·프로필 칩·정산/타이틀 버튼·무한 모드 토스트·게임 방법 문구를 새 이름으로 교체
+         · 기록 단위 표시 '밤' → '일' (예: 🌙 6일 · 💰 ₩1,558,692) · 동점 기준 문구도 새 이름으로
+         · API(sort=nights/money · best_nights/best_money · /leaderboard) · localStorage 키(pcbang_*) · JSON 필드명은 기존 기록 호환을 위해 그대로
+         · 캐시 버스팅 v=6.0.7
    v6.0.6: 🚪 퇴장 출구 버그 수정 — 손님·빌런·퇴실자는 흡연실이 아니라 '진짜 정문(입구)'으로만 퇴장!
          · 원인: v6.0 퇴장 경로 목표가 (0, 8.35)~(0, 8.95) = 흡연실 문 앞 복도 → 흡연실을 출구로 쓰고 그 자리에서 소멸
          · 퇴장 경로 = exitPathFrom(x,z): A* 정문(doorSpawn) → 정문 문턱(EXIT_OUT, z 10.82) 순서로만 · 대기 손님 이탈(sendGuestAway)도 동일
@@ -26,7 +31,7 @@
          · 💨 먼지 쌓임 시스템 — 바닥/책상 옆 먼지 뭉치(최대 3개) 2탭 청소 +₩1,000 · 청소 알바 자동 정리
          · 🚬 흡연실 유리 부스 구역 + 전용 빌런 3종(꽁초 투기·문 열어놓고 피우기·미성년자 몰래 흡연)
    v5.6: ⏱ 한 판 5분(현실 1분=게임 1시간 · 18:00~23:00 = 300초, 18:00~21:59 자유입장 240초 → 22:00 신분증 검사 → 22:00~22:59 야간 단속 60초 → 23:00 정산)
-         · 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수(버틴 최고 일차) · 💰 돈수(누적 벌어들인 돈)
+         · 👤 로그인 시스템(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 버틴 일수(최고 일차) · 💰 부유도(누적 벌어들인 돈)
          · 게스트 플레이 가능(로그인 전엔 로컬에만 저장) · 로그인 시 로컬↔클라우드 안전 병합(최고기록 MAX · 고용/해금 합집합)
          · 정산·구매·해금·초기화 등 localStorage 변화 시 디바운스 자동 저장 · 네트워크 오류 시 조용히 로컬 유지
    v5.5.1: 🥷 22:00 이후 희귀 이스터에그 '몰래 들어온 잼민이' — 22시 이후 잼민이가 뽑히면 약 28% 확률로만 등장(나머지는 다른 성인 빌런 재추첨)
@@ -597,7 +602,7 @@ const TIME_SCALE = { secPerGameMin: 1, secPerGameHour: 60, startMin: 18 * 60, en
    v5.6: 홈 화면 게임 모드 3종
    - night   🌙 야간 알바(5분)  : 18:00~23:00 (5 game시간 = 300초, 1분=1시간) · 22:00 야간 단속 · 🥷 몰래 잼민이
    - fullday ☀️ 종일 알바(15분) : 07:00~24:00 (17 game시간 = 900초) · 4단계 타임존(아침→잼민이→평범→성인 민폐)
-   - endless ♾️ 무한 모드       : 종일 알바 4타임을 멘탈(❤️3)이 0이 될 때까지 Day 1→2→3… 무한 반복 · 24:00마다 일일 정산(밤수 +1)
+   - endless ♾️ 무한 모드       : 종일 알바 4타임을 멘탈(❤️3)이 0이 될 때까지 Day 1→2→3… 무한 반복 · 24:00마다 일일 정산(버틴 일수 +1)
    --------------------------------------------------------- */
 const GAME_MODES = {
   night: {
@@ -619,7 +624,7 @@ const GAME_MODES = {
     startMin: 7 * 60, endMin: 24 * 60, nightMin: 22 * 60, shiftLen: 900,
     scaleLabel: '한 판 15분=게임 17시간',
     title: '종일 알바 4타임이 멘탈 0까지 Day 1→2→3… 무한 반복!',
-    desc: '❤️3(멘탈 유지)으로 종일 4타임 반복 · 24:00마다 일일 정산 + 🌙밤수 +1 · 멘탈 0이면 최종 정산!'
+    desc: '❤️3(멘탈 유지)으로 종일 4타임 반복 · 24:00마다 일일 정산 + 🌙 버틴 일수 +1 · 멘탈 0이면 최종 정산!'
   },
   // v6.0.1: 🧒 잼민이 모드(5분) — 13:00~18:00 하교 러시! 손님 100% 작은 체형 잼민이 · 빌런 100% 잼민이 패밀리 6종
   kidmode: {
@@ -8592,7 +8597,7 @@ function startRun(day) {
   Sound.unlock();
   Sound.doorBell();
   const gmin = gameMinutesAt(S.cfg.shiftLen);
-  if (S.cfg.isEndless) toast('♾️ 무한 모드 ' + S.day + '일차 출근! ❤️' + S.mental + '/' + S.mentalMax + ' · 24:00까지 버티면 🌙 밤수 +1 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2600);
+  if (S.cfg.isEndless) toast('♾️ 무한 모드 ' + S.day + '일차 출근! ❤️' + S.mental + '/' + S.mentalMax + ' · 24:00까지 버티면 🌙 버틴 일수 +1 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2600);
   else if (S.cfg.isKid) toast('🧒 잼민이 모드 ' + S.day + '일차 출근! 13:00 하교 러시 — 잼민이 100% · 잼민이 빌런 6종 폭주! (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2800);
   else if (S.cfg.isFull) toast('☀️ 종일 알바 ' + S.day + '일차 출근! 07:00 아침 타임 → 13:00 잼민이 → 16:00 평범 → 21:00 성인 민폐 → ' + fmtClockMin(gmin) + ' 퇴근', 'gold', 2800);
   else toast(S.day + '일차 출근! ' + fmtClockMin(S.cfg.startMin) + ' 자유입장 → 22:00 신분증 컷 (' + fmtClockMin(gmin) + ' 퇴근)', 'gold', 2200);
@@ -8879,7 +8884,7 @@ function endShift(reason) {
     }
   }
   $('settle-modal').classList.remove('hidden');
-  if (cfg.isEndless && reason === 'done') { try { toast('🎉 ' + S.day + '일차 무사 퇴근! 🌙 밤수 +1 — 다음 날도 계속!', 'gold', 2300); } catch (e) {} }
+  if (cfg.isEndless && reason === 'done') { try { toast('🎉 ' + S.day + '일차 무사 퇴근! 🌙 버틴 일수 +1 — 다음 날도 계속!', 'gold', 2300); } catch (e) {} }
   if (cfg.isEndless && reason === 'fired') { try { toast('💀 무한 모드 종료! ' + S.day + '일차에서 멘탈 0 — 최종 정산이 랭킹에 올라갔어요!', 'bad', 2600); } catch (e) {} }
 }
 
@@ -12403,12 +12408,12 @@ function frame(now) {
 }
 
 /* =========================================================
-   v5.6: 👤 로그인(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 밤수 · 💰 돈수
+   v5.6: 👤 로그인(클라우드 저장 · 자동 동기화) + 🏆 실시간 공유 랭킹 — 🌙 버틴 일수 · 💰 부유도
    - API: PCBANG_API (Render 평생 무료 서버 https://cookie-cat-adventure.onrender.com 의 /api/pcbang/* PC방 전용 API)
    - 게스트 플레이 가능: 로그인 전에는 네트워크를 전혀 쓰지 않고 이 기기의 localStorage 에만 저장
    - 로그인하면: 로컬 ↔ 클라우드 진행도를 안전하게 병합(최고기록 MAX · 고용/해금 합집합) → 자동 저장
-     · 🌙 밤수(best_nights) = 버틴 최고 일차 (pcbang_best_day)
-     · 💰 돈수(best_money)  = 누적 벌어들인 돈 (pcbang_total_pay)
+     · 🌙 버틴 일수(best_nights) = 최고 일차 (pcbang_best_day)
+     · 💰 부유도(best_money)  = 누적 벌어들인 돈 (pcbang_total_pay)
    - 네트워크 오류 · 오프라인(file://) · 타임아웃은 전부 조용히 무시 — 게임은 절대 멈추지 않음
    ========================================================= */
 const PCBANG_API = 'https://cookie-cat-adventure.onrender.com/api/pcbang';
@@ -12761,7 +12766,7 @@ var PCBANG = (function () {
         startGate = false; startCb = null; clearOfflineBypass();
         // v6.0.6: 🔐 로그인 유지 — 토큰을 localStorage['pcbang_auth']에 영구 저장 (로그아웃 버튼을 누를 때만 삭제!)
         writeAuth({ token: r.data.token, username: u.username, display_name: u.display_name });
-        // #15531: 회원가입 성공 직후 — 게스트로 쌓은 로컬 진행도(wallet·밤수·돈수·일차·직원·좌석·PC업그레이드·소모품·모드)를
+        // #15531: 회원가입 성공 직후 — 게스트로 쌓은 로컬 진행도(wallet·버틴 일수·부유도·일차·직원·좌석·PC업그레이드·소모품·모드)를
         //  하나도 초기화하지 않고 100% 그대로 이어받는다! (applyCloud 는 MAX·합집합 병합만 하므로 새 계정의 0/빈 기본값이 로컬을 덮지 않음)
         applyCloud(r.data.progress);
         rank.loadedAt = 0;
@@ -12810,7 +12815,7 @@ var PCBANG = (function () {
     if (u) u.textContent = '@' + auth.username;
     const lp = localProgress();
     const n = $('prof-nights'), mo = $('prof-money'), wa = $('prof-wallet');
-    if (n) n.textContent = lp.best_nights + '밤';
+    if (n) n.textContent = lp.best_nights + '일';
     if (mo) mo.textContent = fmtWon(lp.best_money);
     if (wa) wa.textContent = fmtWon(lp.wallet);
     renderProfileSync();
@@ -12861,15 +12866,15 @@ var PCBANG = (function () {
     updateAuthChip();
   }
 
-  /* ---------------- 🏆 🌙 밤수 · 💰 돈수 랭킹 ---------------- */
+  /* ---------------- 🏆 🌙 버틴 일수 · 💰 부유도 랭킹 ---------------- */
   function renderRankTabs() {
     const tn = $('rank-tab-nights'), tm = $('rank-tab-money');
     if (tn) tn.classList.toggle('on', rank.sort === 'nights');
     if (tm) tm.classList.toggle('on', rank.sort === 'money');
     const lg = $('rank-legend');
     if (lg) lg.textContent = rank.sort === 'money'
-      ? '💰 돈수 = 누적 벌어들인 돈 (많을수록 위!) · 동점이면 🌙 밤수 순'
-      : '🌙 밤수 = 버틴 최고 일차 (높을수록 위!) · 동점이면 💰 돈수 순';
+      ? '💰 부유도 = 누적 벌어들인 돈 (많을수록 위!) · 동점이면 🌙 버틴 일수 순'
+      : '🌙 버틴 일수 = 최고 일차 (높을수록 위!) · 동점이면 💰 부유도 순';
   }
   function bindRankLoginBtn() {
     const b = $('rank-login-btn');
@@ -12893,14 +12898,14 @@ var PCBANG = (function () {
       } else if (rank.loading && !rank.rows.length) {
         meEl.innerHTML = '<div class="rank-me-box"><b>내 순위 확인 중… (' + escHtml(auth.display_name) + ')</b><span>…</span></div>';
       } else if (rank.error) {
-        meEl.innerHTML = '<div class="rank-me-box"><b>내 기록 · ' + escHtml(auth.display_name) + '</b><span>🌙 ' + localProgress().best_nights + '밤 · 💰 ' + fmtWon(localProgress().best_money) + '</span></div>';
+        meEl.innerHTML = '<div class="rank-me-box"><b>내 기록 · ' + escHtml(auth.display_name) + '</b><span>🌙 ' + localProgress().best_nights + '일 · 💰 ' + fmtWon(localProgress().best_money) + '</span></div>';
       } else {
         const mine = rank.rows.find(function (r) { return r.username === auth.username; });
         if (mine) {
-          meEl.innerHTML = '<div class="rank-me-box"><b>🟢 내 순위 · ' + mine.rank + '위 / ' + rank.total + '명 (' + escHtml(mine.display_name) + ')</b><span>🌙 ' + mine.best_nights + '밤 · 💰 ' + fmtWon(mine.best_money) + '</span></div>';
+          meEl.innerHTML = '<div class="rank-me-box"><b>🟢 내 순위 · ' + mine.rank + '위 / ' + rank.total + '명 (' + escHtml(mine.display_name) + ')</b><span>🌙 ' + mine.best_nights + '일 · 💰 ' + fmtWon(mine.best_money) + '</span></div>';
         } else {
           const lp = localProgress();
-          meEl.innerHTML = '<div class="rank-me-box"><b>아직 랭킹에 없어요 · ' + escHtml(auth.display_name) + '</b><span>🌙 ' + lp.best_nights + '밤 · 💰 ' + fmtWon(lp.best_money) + '</span></div>';
+          meEl.innerHTML = '<div class="rank-me-box"><b>아직 랭킹에 없어요 · ' + escHtml(auth.display_name) + '</b><span>🌙 ' + lp.best_nights + '일 · 💰 ' + fmtWon(lp.best_money) + '</span></div>';
         }
       }
     }
@@ -12914,7 +12919,7 @@ var PCBANG = (function () {
       return;
     }
     if (!rank.rows.length) {
-      listEl.innerHTML = '<div class="rank-empty">🏆 아직 달인이 없어요!<span>첫 번째 🌙 밤수 · 💰 돈수 랭커가 되어 보세요!</span></div>';
+      listEl.innerHTML = '<div class="rank-empty">🏆 아직 달인이 없어요!<span>첫 번째 🌙 버틴 일수 · 💰 부유도 랭커가 되어 보세요!</span></div>';
       return;
     }
     let html = '';
@@ -12922,8 +12927,8 @@ var PCBANG = (function () {
       const mine = auth && r.username === auth.username;
       const cls = 'rank-row' + (mine ? ' me' : '') + (r.rank <= 3 ? ' top' + r.rank : '');
       const no = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : (r.rank + '위');
-      const primary = rank.sort === 'money' ? ('💰 ' + fmtWon(r.best_money)) : ('🌙 ' + r.best_nights + '밤');
-      const secondary = rank.sort === 'money' ? ('🌙 ' + r.best_nights + '밤') : ('💰 ' + fmtWon(r.best_money));
+      const primary = rank.sort === 'money' ? ('💰 ' + fmtWon(r.best_money)) : ('🌙 ' + r.best_nights + '일');
+      const secondary = rank.sort === 'money' ? ('🌙 ' + r.best_nights + '일') : ('💰 ' + fmtWon(r.best_money));
       html += '<div class="' + cls + '" data-user="' + escHtml(r.username) + '"' + (mine ? ' data-me="1"' : '') + '>' +
         '<div class="rank-no">' + no + '</div>' +
         '<div class="rank-who"><b>' + escHtml(r.display_name) + '</b><small>@' + escHtml(r.username) + (mine ? ' · 나' : '') + '</small></div>' +
@@ -13199,7 +13204,7 @@ window.__pcbang = {
   hasParticles: function () { return !!(PuffPool && BitPool); },
   errors: function () { return bootErrors.slice(); },
   safeStart: safeStart,
-  // ---- v5.6: 👤 로그인 · ☁️ 클라우드 저장 · 🏆 🌙 밤수/💰 돈수 랭킹 ----
+  // ---- v5.6: 👤 로그인 · ☁️ 클라우드 저장 · 🏆 🌙 버틴 일수/💰 부유도 랭킹 ----
   PCBANG: PCBANG, PCBANG_API: PCBANG_API, store: store, K: K,
   // ---- v5.6: 🎮 게임 모드 3종 + 4단계 타임존 ----
   GAME_MODES: GAME_MODES, GAME_MODE_IDS: GAME_MODE_IDS, ZONES: ZONES, ZONE_SPANS: ZONE_SPANS, ZONE_MOODS: ZONE_MOODS,

@@ -933,7 +933,7 @@ button.vd-key.missing { background: #ff3ea5; border: 2px solid #ffe1f1; color: #
 .vk-btn { background: linear-gradient(180deg, #ffe66b, #ffb52e); color: #27120a; border-color: #fff3b0; box-shadow: 0 5px 0 #a8650a; font-size: 16px; }
 
 /* =========================================================
-   v5.6: 👤 로그인 · 내 프로필 · 🏆 🌙 밤수 / 💰 돈수 랭킹
+   v5.6: 👤 로그인 · 내 프로필 · 🏆 🌙 버틴 일수 / 💰 부유도 랭킹
    ========================================================= */
 .home-account { display: flex; justify-content: center; width: 100%; margin-top: 2px; }
 .acct-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 16px; border-radius: 999px; background: rgba(12, 16, 36, .9); border: 1.5px solid rgba(53, 231, 255, .55); color: #d7f8ff; font-family: var(--font-title); font-size: 15.5px; box-shadow: 0 0 14px rgba(53, 231, 255, .18); touch-action: manipulation; max-width: 100%; }
@@ -1164,3 +1164,7 @@ a.home-btn.hub:active { transform: scale(.96); }
 a.hub-chip { text-decoration: none; -webkit-tap-highlight-color: transparent; border-color: rgba(255, 225, 77, .55); color: #fff3b0; box-shadow: 0 0 14px rgba(255, 225, 77, .18); }
 a.hub-chip:active { transform: scale(.96); }
 .hub-chip.hidden { display: none !important; }
+
+/* v6.0.7: ✏️ 랭킹 문구 변경(🌙 버틴 일수 · 💰 부유도) — 긴 탭 라벨도 한 줄에 들어가게 */
+#rank-modal .rank-tabs .shop-tab { font-size: 13px; padding: 0 4px; white-space: nowrap; }
+.rank-legend { word-break: keep-all; }
