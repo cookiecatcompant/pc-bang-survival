@@ -1,5 +1,10 @@
 /* =========================================================
-   PC방에서 살아남기 — v6.0.3 (오프라인 단일 번들 · 손도면 24석 매장 + 🚬 흡연실)
+   PC방에서 살아남기 — v6.0.5 (오프라인 단일 번들 · 손도면 24석 매장 + 🚬 흡연실)
+   v6.0.5: 🧑‍🍳 봇 직원(주방 조리 알바) 음식 조리 소요 시간 = 정확히 5초!
+         · BOT_COOK_TIME = 5.0 — 조리 시작 시 cookT/cookDur = 5.0 (기존 9.5~13초) · 화구 진행 바가 5초 동안 0%→100%
+         · 조리 완료 후 다음 주문 시작까지 대기(nextCook 6.5~9초)는 그대로 · 상점 카드·게임 방법 안내 갱신 · 캐시 버스팅 v=6.0.5
+         · 🪙 PC방 이용 요금 1시간 = ₩1,500 (TIME_SCALE.pcRatePerHour = 1500) — 정산표 '좌석 이용 수익' 행도 실제 요금 동적 표시 · 홍보 배너 +33% = 정확히 ₩2,000/h
+   v6.0.4: 🧾 한 손님(좌석)당 상한(일반 음식1·민원1·빌런짓0 / 빌런 음식2·민원2·빌런짓1) · 🧬 입장 시 정체성(가족 유형) 고정 — 퇴장까지 변신 없음 · 정문 워크인 빌런 · 몰래 잼민이 비니+꼬마
    v6.0.3: ✂️ 직원 일급(매일 차감) 시스템 제거 — 하루 정산 때 직원 수만큼 빠지던 일급 차감을 완전히 삭제!
          · 직원 6명은 채용비 1회 지불 후 평생 근무(채용비·느린 알바생 속도 유지) · 정산표 '직원 일급 지급' 행 제거
          · 재료 원가 20% · 음식 환불 차감은 그대로 · 상점 카드·게임 방법의 일급 표기 정리 · 캐시 버스팅 v=6.0.3
@@ -414,7 +419,7 @@ const SHOP = [
     desc: '빈자리 컵·쓰레기 자동 청소 + 💨 먼지 뭉치 자동 정리 + 완성된 음식 자동 배달 + 민원 일부 보조! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 1회만 지불하는 일회성 비용 · 채용 후 평생 근무!',
     shirt: '#1f8f5f', pants: '#20304a', apron: 0x17a86b, tagColor: '#3dffa2' },
   { id: 'cook', role: 'cook', tag: '조리알바', name: '주방 조리 알바', icon: '🧑‍🍳', price: 1800000,
-    desc: '카운터 주문표의 라면·음료를 일정 간격으로 자동 조리해 트레이에 올려요! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 1회만 지불하는 일회성 비용 · 채용 후 평생 근무!',
+    desc: '카운터 주문표의 라면·음료를 한 접시당 정확히 5초 만에 자동 조리해 트레이에 올려요! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 1회만 지불하는 일회성 비용 · 채용 후 평생 근무!',
     shirt: '#b3541e', pants: '#2a2a3a', apron: 0xe07b28, tagColor: '#ffb347' },
   { id: 'manager', role: 'manager', tag: '야간매니저', name: '야간 매니저', icon: '🪪', price: 2500000,
     desc: '22:00 이후 야간 신분증 검사 자동 처리(정확도 높음!) + 민원 일부 보조! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 1회만 지불하는 일회성 비용 · 채용 후 평생 근무!',
@@ -430,7 +435,7 @@ const SHOP = [
     desc: '과자·음료 주문을 빠르게 자동 서빙하고 키오스크·카운터 민원을 보조! 자동 보조 (알바생이라 살짝 느림!) · 채용비는 1회만 지불하는 일회성 비용 · 채용 후 평생 근무!',
     shirt: '#8a2e5c', pants: '#241a2e', apron: 0xc94a8a, tagColor: '#ff9ac4' },
   { id: 'banner', role: 'upgrade', tag: '홍보배너', name: '홍보 배너 · PC 이용료 ↑', icon: '📣', price: 90000,
-    desc: '매장 홍보 배너 설치 — PC 이용료 수익 +33% (₩1,500 → ₩2,000/h). 한 번 구매로 영구 적용!',
+    desc: '매장 홍보 배너 설치 — PC 이용료 수익 +33% (1시간 ₩1,500 → ₩2,000/h). 한 번 구매로 영구 적용!',
     shirt: '#2e4a8f', pants: '#1c1f2e', apron: 0x2e4a8f, tagColor: '#35e7ff' }
 ];
 // v6.0.3: 직원 일급 시스템 제거 — 일급 안내 문구 삭제. 내 기본 시급(2027 최저시급 10,700원) 안내만 유지.
@@ -578,7 +583,7 @@ const MENU_BY_ID = {};
 MENU.forEach(function (m) { MENU_BY_ID[m.id] = m; });
 // v5.6: 한 판 5분 — 근무 시간 18:00 ~ 23:00 (게임 5시간 = 현실 300초) · 22:00 야간 단속 · 현실 1분(60초) = 게임 1시간
 //   18:00~21:59 = 240초(4분) 자유입장 · 22:00 정각 야간 단속 방송+신분증 검사 · 22:00~22:59 = 60초(1분) 야간 단속 · 23:00 정산
-const TIME_SCALE = { secPerGameMin: 1, secPerGameHour: 60, startMin: 18 * 60, endMin: 23 * 60, nightMin: 22 * 60, pcRatePerHour: 1500 };
+const TIME_SCALE = { secPerGameMin: 1, secPerGameHour: 60, startMin: 18 * 60, endMin: 23 * 60, nightMin: 22 * 60, pcRatePerHour: 1500 };   // v6.0.5: PC방 이용 요금 1시간 = ₩1,500 (배너 +33% = ₩2,000/h)
 
 /* ---------------------------------------------------------
    v5.6: 홈 화면 게임 모드 3종
@@ -4864,7 +4869,7 @@ function buyStaff(id) {
   saveHired(S.hired);
   if (def.role === 'upgrade') {
     S.pcBoost = true;
-    S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 1.33);
+    S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 4 / 3);   // v6.0.5: ₩1,500 × 4/3 = 정확히 ₩2,000/h
     updateShiftScaleLabel();
   } else {
     if (S.mode === 'playing') { const st = spawnStaffEntity(def); if (st) st.cool = 0.25; }
@@ -5179,6 +5184,7 @@ function updateCleanerStaff(dt, st) {
   }
 }
 // 🧑‍🍳 주방 조리 알바: 카운터 주문표를 일정 간격으로 자동 조리 → 트레이에 완성
+const BOT_COOK_TIME = 5.0;   // v6.0.5: 🧑‍🍳 봇 직원(주방 조리 알바)이 음식 1개를 조리하는 소요 시간 — 정확히 5초!
 function updateCookStaff(dt, st) {
   const refs = st.refs;
   st.nextCook -= dt;
@@ -5207,7 +5213,7 @@ function updateCookStaff(dt, st) {
       try { Sound.ui(); } catch (e) {}
       toast('🧑‍🍳 조리알바가 [' + o.seatId + '번석] ' + o.item.name + ' 조리 시작!', '', 1300);
       spawnFloat('🧑‍🍳 ' + o.item.icon + ' 조리 시작!', [burner.x, 1.55, burner.z], o.item.accent || '#ffb347', 0.9);
-      st.state = 'cook'; st.cookOrder = o; st.cookT = rnd(9.5, 13.0); st.cookDur = st.cookT;   // v6.0.2 (#15899): 알바생이라 살짝 느림! (완료 간격 16~22초)
+      st.state = 'cook'; st.cookOrder = o; st.cookT = BOT_COOK_TIME; st.cookDur = BOT_COOK_TIME;   // v6.0.5: 봇 직원 음식 조리 시간 = 정확히 5초! (진행 바 5초에 0→100%)
       // v5.1: 고른 화구 앞(입장 가능 구역 안)으로 서서 조리 — 조리대 쪽(서쪽)을 바라봄
       st.hx = COOK_STAND_X; st.hz = burner.z - 0.04;
       st.yaw = -Math.PI * 0.5;
@@ -5238,7 +5244,7 @@ function updateCookStaff(dt, st) {
       finishCook(b, o, grade);
       S.stats.staffCooks = (S.stats.staffCooks || 0) + 1;
       spawnFloat('🧑‍🍳 조리알바 완성!', [st.x, 2.0, st.z], '#7dffc4', 1.05);
-      st.state = 'idle'; st.cookOrder = null; st.nextCook = rnd(6.5, 9.0);   // v6.0.2 (#15899): 조리 시작 간격 약 16~22초
+      st.state = 'idle'; st.cookOrder = null; st.nextCook = rnd(6.5, 9.0);   // v6.0.5: 조리 완료 후 다음 주문 시작까지 6.5~9초 대기 (조리 자체는 5초)
     }
   }
 }
@@ -8462,7 +8468,7 @@ function startRun(day) {
   // v5: 지갑(보유 자금) · 고용 직원 복원 (다음 날도 출근!)
   S.hired = loadHired();
   S.pcBoost = !!S.hired.banner;
-  if (S.pcBoost) S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 1.33);
+  if (S.pcBoost) S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 4 / 3);   // v6.0.5: ₩1,500 × 4/3 = 정확히 ₩2,000/h
   S.wallet = Wallet.get(); _posWalletShown = -1;
   S.time = 0;
   S.mentalMax = S.cfg.mentalMax;
@@ -8759,7 +8765,7 @@ function endShift(reason) {
   const gEnd = fmtClockMin(gameMinutesAt(worked));
   let lines = '';
   lines += row('기본 시급', Math.round(worked) + '초 근무 = 게임 ' + gameHours.toFixed(2) + '시간 (' + fmtClockMin(cfg.startMin) + '~' + gEnd + ') · ' + MIN_WAGE_NOTE + ' (시급 ₩10,700)', fmtWon(base));
-  lines += row('좌석 이용 수익', 'PC 이용료 ₩1,500/h · 손님 이용 ' + Math.round(S.stats.seatSec / cfg.secPerGameMin) + '분(게임) · 이용시간 스케일 ' + cfg.scaleLabel, '+' + fmtWon(pcRev));
+  lines += row('좌석 이용 수익', 'PC 이용료 1시간 ₩' + Math.round(cfg.pcRatePerHour).toLocaleString('en-US') + '/h' + (S.pcBoost ? ' (📣 배너 +33%)' : '') + ' · 손님 이용 ' + Math.round(S.stats.seatSec / cfg.secPerGameMin) + '분(게임) · 이용시간 스케일 ' + cfg.scaleLabel, '+' + fmtWon(pcRev));
   lines += row('서빙 팁', S.stats.served + '건 · 콤보 ' + fmtWon(S.stats.comboBonus) + (S.stats.cookBonus ? ' · 조리보너스 ' + fmtWon(S.stats.cookBonus) : '') + (S.stats.extraOrders ? ' · 추가주문 ' + S.stats.extraOrders : ''), '+' + fmtWon(tipsTotal));
   lines += row('야간 신분증 보너스', '22:00 방송 후 통과 ' + S.stats.nightPass + ' · 퇴실컷 ' + S.stats.nightCut + ' · 자진퇴실 ' + (S.stats.leftEarly || 0) + (S.stats.checkMissed ? ' · 방치 ' + S.stats.checkMissed + ' (-' + fmtWon(nightPenalty) + ')' : ''), '+' + fmtWon(nightBonusVal));
   lines += row('신분증 정확도', checks ? '정확 ' + correct + '/' + checks + ' · ' + Math.round(acc * 100) + '%' + (S.stats.idWrong ? ' (오답 ' + S.stats.idWrong + ')' : '') : '검사 없음', '+' + fmtWon(idBonus));
@@ -12477,7 +12483,7 @@ var PCBANG = (function () {
     try { applyAllSeatLocks(); } catch (e) {}
     S.hired = loadHired();
     S.pcBoost = !!S.hired.banner;
-    if (S.pcBoost && S.cfg) S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 1.33);
+    if (S.pcBoost && S.cfg) S.cfg.pcRatePerHour = Math.round(TIME_SCALE.pcRatePerHour * 4 / 3);   // v6.0.5: ₩1,500 × 4/3 = 정확히 ₩2,000/h
     S.wallet = Wallet.get();
     _posWalletShown = -1;
     try {
@@ -13080,7 +13086,9 @@ window.__pcbang = {
   seatOutstandingOrders: seatOutstandingOrders, seatQueuedComplaints: seatQueuedComplaints, seatOldestOutstandingOrder: seatOldestOutstandingOrder, seatHasOutstandingOrder: seatHasOutstandingOrder, canAddOrderForSeat: canAddOrderForSeat, canAddComplaintForSeat: canAddComplaintForSeat, canAddVillainActForSeat: canAddVillainActForSeat,
   spawnVillainAt: spawnVillainAt, seatCanDoVillainKind: seatCanDoVillainKind, customerFamilyOf: customerFamilyOf, ARCHETYPE_FAMILY_LABEL: ARCHETYPE_FAMILY_LABEL,
   spawnVillainWalkIn: spawnVillainWalkIn, pickVillainKindForFamilies: pickVillainKindForFamilies, pendingVillainWalkIns: pendingVillainWalkIns,
-  applyCustomerIdentityScale: applyCustomerIdentityScale, applyArchetypeLook: applyArchetypeLook, clearSeatComplaints: clearSeatComplaints, startPendingVillain: startPendingVillain
+  applyCustomerIdentityScale: applyCustomerIdentityScale, applyArchetypeLook: applyArchetypeLook, clearSeatComplaints: clearSeatComplaints, startPendingVillain: startPendingVillain,
+  // ---- v6.0.5: 🧑‍🍳 봇 직원(주방 조리 알바) 음식 조리 5초 ----
+  BOT_COOK_TIME: BOT_COOK_TIME, updateCookStaff: updateCookStaff
 };
 
 // 시작
