@@ -1,5 +1,13 @@
 /* =========================================================
-   PC방에서 살아남기 — v6.0.5 (오프라인 단일 번들 · 손도면 24석 매장 + 🚬 흡연실)
+   PC방에서 살아남기 — v6.0.6 (오프라인 단일 번들 · 손도면 24석 매장 + 🚬 흡연실)
+   v6.0.6: 🚪 퇴장 출구 버그 수정 — 손님·빌런·퇴실자는 흡연실이 아니라 '진짜 정문(입구)'으로만 퇴장!
+         · 원인: v6.0 퇴장 경로 목표가 (0, 8.35)~(0, 8.95) = 흡연실 문 앞 복도 → 흡연실을 출구로 쓰고 그 자리에서 소멸
+         · 퇴장 경로 = exitPathFrom(x,z): A* 정문(doorSpawn) → 정문 문턱(EXIT_OUT, z 10.82) 순서로만 · 대기 손님 이탈(sendGuestAway)도 동일
+         · despawn 안전장치: exitZoneNear(정문 출구 영역) 안에서만 씬에서 제거 · 워치독 고착 퇴장도 정문으로 재경로 후 정문에서만 제거
+         · 흡연실 안에서 쫓겨나는 빌런(미성년 흡연)도 흡연실 문 → 복도 → 로비 → 정문 순서로만 퇴장
+         · 🕹️ 홈 화면 '게임 허브' 버튼 — 웹은 https://cookiecatcompant.github.io/ · 피클 미니앱은 pickle://mini-app?id=57b910ba-0f4b-4bf7-9d62-128b0def6ea6
+         · 🔒 로그인 필수 — 출근하기·다음 날·재도전은 로그인/회원가입 완료 후 자동 시작 (홈·게임 허브는 항상 열림 · 서버 장애/오프라인일 때만 아주 작은 '오프라인 임시 출근' 우회 버튼)
+         · 🔐 자동 로그인(로그인 유지) — 토큰을 localStorage['pcbang_auth']에 영구 저장 · 새로고침/재접속 시 자동 복원 + /me 검증 · 로그아웃 버튼을 누를 때만 삭제 · 캐시 버스팅 v=6.0.6
    v6.0.5: 🧑‍🍳 봇 직원(주방 조리 알바) 음식 조리 소요 시간 = 정확히 5초!
          · BOT_COOK_TIME = 5.0 — 조리 시작 시 cookT/cookDur = 5.0 (기존 9.5~13초) · 화구 진행 바가 5초 동안 0%→100%
          · 조리 완료 후 다음 주문 시작까지 대기(nextCook 6.5~9초)는 그대로 · 상점 카드·게임 방법 안내 갱신 · 캐시 버스팅 v=6.0.5
@@ -4075,9 +4083,33 @@ function spawnGuest(opts) {
   // 22:00 전(18:00~21:59)은 자유입장! 신분증 검사 없이 바로 들어가 키오스크 결제 후 착석
   if (guest.free) spawnFloat('🎮 자유입장!', [guest.x, 1.72, guest.z], '#9fe8ff', 0.9);
 }
+/* =========================================================
+   v6.0.6: 🚪 퇴장은 무조건 '진짜 정문(입구)'으로만!
+   - v6.0의 퇴장 경로는 목표가 (0, 8.35)~(0, 8.95) = 흡연실 문 앞 복도였고 그 자리에서 씬에서 사라져
+     "사람들이 자꾸 흡연실을 출구로 쓰는" 버그가 있었습니다.
+   - 이제 모든 퇴장(손님·빌런·퇴실자·미성년 흡연 적발)은 exitPathFrom() 하나만 사용:
+       A* 경로 → 정문 안쪽 L.doorSpawn(-5.03, 10.4) → 정문 문턱 EXIT_OUT(-5.035, 10.82)
+   - 소멸(despawn)은 정문 출구 영역(exitZoneNear) 안에서만 허용! 흡연실·복도·매장 안에서 사라지는 일 0건.
+   ========================================================= */
+const EXIT_OUT = { x: L.door.cx, z: L.doorZ - 0.04 };   // 정문 문턱 바로 앞 (z 10.82)
+function exitZoneNear(x, z) {
+  return x > L.door.x0 - 0.25 && x < L.door.x1 + 0.25 && z > L.doorSpawn.z - 0.45 && z < L.doorZ + 0.30;
+}
+function exitPathFrom(x, z) {
+  const raw = findPath(x, z, L.doorSpawn.x, L.doorSpawn.z);
+  raw.push({ x: L.doorSpawn.x, z: L.doorSpawn.z });
+  raw.push({ x: EXIT_OUT.x, z: EXIT_OUT.z });
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(last.x - raw[i].x, last.z - raw[i].z) > 0.04) out.push({ x: raw[i].x, z: raw[i].z });
+  }
+  return out;
+}
 function sendGuestAway(g) {
   g.state = 'leaving';
-  g.path = findPath(g.x, g.z, 0, 6.75);
+  g.path = exitPathFrom(g.x, g.z);      // v6.0.6: 흡연실 쪽 (0, 6.75) → 진짜 정문으로!
+  g._leaveRetries = 0;
   setBubble('guest_' + g.id, null);
 }
 function guestTap(g) {
@@ -4102,7 +4134,15 @@ function updateGuests(dt) {
     } else if (g.state === 'leaving') {
       const done = moveWalker(g, dt, 2.0);
       animateWalker(g, dt, !done);
-      if (done) { scene.remove(g.group); S.guests.splice(i, 1); }
+      if (done) {
+        // v6.0.6: 정문 출구 영역에서만 소멸! (흡연실·복도 등 다른 곳이면 정문으로 재경로)
+        if (exitZoneNear(g.x, g.z)) { scene.remove(g.group); S.guests.splice(i, 1); }
+        else {
+          g._leaveRetries = (g._leaveRetries || 0) + 1;
+          if (g._leaveRetries > 4) { g.x = EXIT_OUT.x; g.z = EXIT_OUT.z; try { g.group.position.set(g.x, 0, g.z); } catch (e) {} scene.remove(g.group); S.guests.splice(i, 1); }
+          else g.path = exitPathFrom(g.x, g.z);
+        }
+      }
     } else if (g.state === 'waiting' || g.state === 'passed') {
       // 대기 모션
       g.phase += dt * 2.4;
@@ -4168,11 +4208,19 @@ function updateWatchdog(dt) {
       spawnFloat('🪑 자리 도착!', [seat.x, 1.6, seat.z], '#9fe8ff', 0.9);
     }
   }
-  // c) 퇴장 중 고착 제거
+  // c) 퇴장 중 고착 제거 — v6.0.6: 정문 출구 영역에서만 제거! 정문 밖(흡연실·복도·매장)에서 소멸 0건
   for (let i = S.leavers.length - 1; i >= 0; i--) {
     const c = S.leavers[i];
     c._leaveAge = (c._leaveAge || 0) + 1;
-    if (c._leaveAge >= 15) { try { scene.remove(c.group); } catch (e) {} S.leavers.splice(i, 1); }
+    if (c._leaveAge < 15) continue;
+    if (exitZoneNear(c.x, c.z)) { try { scene.remove(c.group); } catch (e) {} S.leavers.splice(i, 1); continue; }
+    if (c._leaveAge >= 30) {
+      // 30초 넘게 정문 밖에서 고착 → 정문 문턱으로 스냅 후 제거 (정문에서만 소멸!)
+      c.x = EXIT_OUT.x; c.z = EXIT_OUT.z; try { if (c.group) c.group.position.set(c.x, 0, c.z); } catch (e) {}
+      try { scene.remove(c.group); } catch (e) {}
+      S.leavers.splice(i, 1); continue;
+    }
+    c.path = exitPathFrom(c.x, c.z);   // 정문으로 재경로
   }
   // d) 빈자리 대기(passed)가 있는데 열린 빈 좌석이 생겼다면 즉시 착석
   let hasPassed = false;
@@ -4255,15 +4303,10 @@ function startLeaving(seat, reason, exitDoor) {
   if (c.villain) { c.villain = null; S.angries = Math.max(0, S.angries - 1); hideVillainProps(seat); try { if (Vil.active && Vil.seat === seat) closeVillainModal(false); } catch (e) {} }
   c.check = null;
   setCharFace(c, 'normal');
-  if (exitDoor) {
-    // v5.5.1: 🥷 몰래 들어온 잼민이 — 원래 자리가 아니라 입구(문) 쪽으로 쪼르르 걸어 나가 퇴장!
-    c.path = findPath(c.x, c.z, L.doorSpawn.x, L.doorSpawn.z);
-    c.path.push({ x: L.doorSpawn.x, z: L.doorSpawn.z });
-    c.leaveSpeed = 2.85;
-  } else {
-    c.path = findPath(c.x, c.z, 0, 8.35);
-    c.path.push({ x: 0, z: 8.95 });
-  }
+  // v6.0.6: 🚪 퇴장은 무조건 진짜 정문(입구)으로만! (기존 else 경로가 흡연실 문 앞 (0,8.35)→(0,8.95)로 가서 흡연실을 출구로 썼음)
+  c.path = exitPathFrom(c.x, c.z);
+  c._leaveRetries = 0;
+  if (exitDoor) c.leaveSpeed = 2.85;   // v5.5.1: 🥷 몰래 들어온 잼민이 — 입구(문) 쪽으로 쪼르르 걸어 나가 퇴장!
   S.leavers.push(c);
 }
 function updateLeavers(dt) {
@@ -4271,7 +4314,16 @@ function updateLeavers(dt) {
     const c = S.leavers[i];
     const done = moveWalker(c, dt, c.leaveSpeed || 2.3);
     animateWalker(c, dt, !done);
-    if (done) { scene.remove(c.group); S.leavers.splice(i, 1); }
+    if (!done) continue;
+    // v6.0.6: despawn 안전장치 — 정문 출구 영역에서만 씬에서 제거! 아니면 정문으로 재경로.
+    if (exitZoneNear(c.x, c.z)) { scene.remove(c.group); S.leavers.splice(i, 1); }
+    else {
+      c._leaveRetries = (c._leaveRetries || 0) + 1;
+      if (c._leaveRetries > 4) {   // 그래도 못 나가면 정문 문턱으로 스냅 후 제거 (정문 밖 소멸 금지)
+        c.x = EXIT_OUT.x; c.z = EXIT_OUT.z; try { if (c.group) c.group.position.set(c.x, 0, c.z); } catch (e) {}
+        scene.remove(c.group); S.leavers.splice(i, 1);
+      } else c.path = exitPathFrom(c.x, c.z);
+    }
   }
 }
 
@@ -10168,8 +10220,8 @@ function smokeMinorCaught(sv) {
   try {
     const g = sv.group;
     if (g && g.parent) {
-      const path = findPath(sv.x, sv.z, L.doorSpawn.x, L.doorSpawn.z);
-      if (path && path.length) path.push({ x: L.doorSpawn.x, z: L.doorSpawn.z }); else path.push({ x: L.doorSpawn.x, z: L.doorSpawn.z });
+      // v6.0.6: 흡연실 문 → 복도 → 로비 → 진짜 정문 순서로만 퇴장 (exitPathFrom 단일 경로)
+      const path = exitPathFrom(sv.x, sv.z);
       S.leavers.push({ x: sv.x, z: sv.z, yaw: 0, phase: rnd(0, 6), group: g, refs: g.userData.refs, path: path, leaveSpeed: 2.6, _smokeMinor: true });
       sv.group = null;
     }
@@ -10866,6 +10918,17 @@ function bindTapButton(el, fn) {
   }, { passive: false });
 }
 let startLatchAt = 0;
+/* v6.0.6: 🔒 로그인 필수 게이트 — 출근하기·다음 날·재도전은 로그인(또는 오프라인 임시 우회) 상태에서만 진행!
+   미로그인이면 로그인/회원가입 모달을 먼저 띄우고, 완료되면 fn()을 이어서 실행한다. */
+function withLoginGate(fn) {
+  try {
+    if (typeof PCBANG !== 'undefined' && PCBANG && typeof PCBANG.isLoggedIn === 'function' && !PCBANG.isLoggedIn() && !PCBANG.offlineAllowed()) {
+      PCBANG.openAuthForStart(fn);
+      return;
+    }
+  } catch (e) {}
+  fn();
+}
 function safeStart(e) {
   try { if (e && e.cancelable && e.preventDefault) e.preventDefault(); } catch (err) {}
   try { if (e && e.stopPropagation) e.stopPropagation(); } catch (err) {}
@@ -10875,19 +10938,22 @@ function safeStart(e) {
   startLatchAt = now;
   try { Sound.unlock(); } catch (err) {}
   try { Sound.tap(); } catch (err) {}
-  try {
-    startRun(S.day);
-  } catch (err) {
-    bootErrors.push('start:' + (err && err.message));
+  const doStart = function () {
     try {
-      S.mode = 'playing'; S.modal = null;
-      const ts = $('title-screen'); if (ts) ts.classList.add('hidden');
-      const sm = $('settle-modal'); if (sm) sm.classList.add('hidden');
-      const hm = $('hud'); if (hm) hm.classList.remove('hidden');
-      const cm = $('controls'); if (cm) cm.classList.remove('hidden');
-    } catch (e2) {}
-    showErr('시작 중 문제: ' + (err && err.message ? err.message : err));
-  }
+      startRun(S.day);
+    } catch (err) {
+      bootErrors.push('start:' + (err && err.message));
+      try {
+        S.mode = 'playing'; S.modal = null;
+        const ts = $('title-screen'); if (ts) ts.classList.add('hidden');
+        const sm = $('settle-modal'); if (sm) sm.classList.add('hidden');
+        const hm = $('hud'); if (hm) hm.classList.remove('hidden');
+        const cm = $('controls'); if (cm) cm.classList.remove('hidden');
+      } catch (e2) {}
+      showErr('시작 중 문제: ' + (err && err.message ? err.message : err));
+    }
+  };
+  withLoginGate(doStart);   // v6.0.6: 미로그인이면 로그인/회원가입 모달 먼저! (홈 화면·허브 버튼은 그대로 열림)
 }
 bindTapButton($('btn-start'), function (e) { safeStart(e); });
 // v5.6: 홈 모드 선택 칩 4종 (v6.0.1: 🧒 잼민이 모드 추가)
@@ -10931,19 +10997,21 @@ bindTapButton($('btn-nextday'), function () {
   try {
     Sound.unlock();
     Sound.tap();
-    // ♾️ 무한 모드: 하루 완료 → 멘탈을 이어 가며 다음 날 계속! (그 외 모드는 멘탈 새로 시작)
-    if (S.cfg && S.cfg.isEndless && S.endReason === 'done') S._endlessCarry = { mental: S.mental };
-    const next = S.day + 1;
-    store.set(K.DAY, next);
-    $('settle-modal').classList.add('hidden');
-    startRun(next);
+    withLoginGate(function () {
+      // ♾️ 무한 모드: 하루 완료 → 멘탈을 이어 가며 다음 날 계속! (그 외 모드는 멘탈 새로 시작)
+      if (S.cfg && S.cfg.isEndless && S.endReason === 'done') S._endlessCarry = { mental: S.mental };
+      const next = S.day + 1;
+      store.set(K.DAY, next);
+      $('settle-modal').classList.add('hidden');
+      startRun(next);
+    });
   } catch (e) {}
 });
 bindTapButton($('btn-retry'), function () {
   try {
     Sound.unlock(); Sound.tap();
     if (S.cfg && S.cfg.isEndless) return;   // 무한 모드는 재도전 대신 타이틀에서 새로 시작
-    $('settle-modal').classList.add('hidden'); startRun(S.day);
+    withLoginGate(function () { $('settle-modal').classList.add('hidden'); startRun(S.day); });
   } catch (e) {}
 });
 bindTapButton($('btn-to-title'), function () {
@@ -12373,6 +12441,10 @@ var PCBANG = (function () {
   let pendingSave = false;
   let lastSync = { state: 'idle', at: 0, msg: '' };
   let rank = { sort: 'nights', rows: [], total: 0, loadedAt: 0, loading: false, error: '' };
+  // v6.0.6: 🔒 로그인 필수 게이트 + 📴 서버 장애/오프라인 시 임시 우회
+  let startGate = false;            // 출근하려고 열린 로그인 모달인지 (로그인·회원가입 완료 시 자동 출근)
+  let startCb = null;               // 로그인 완료 후 실행할 시작 콜백 (출근하기 / 다음 날 / 재도전)
+  let offlineBypassUsed = false;    // 서버 장애/오프라인일 때만 허용하는 임시 오프라인 출근 (세션 동안만 유지)
 
   function escHtml(s) {
     return String(s === null || s === undefined ? '' : s)
@@ -12614,8 +12686,8 @@ var PCBANG = (function () {
     // #15531: 회원가입 모달 하단 안내 — 게스트 기록이 그대로 이어진다는 문구!
     const foot = $('auth-foot');
     if (foot) foot.textContent = authMode === 'register'
-      ? '✨ 게스트로 하던 기록(돈·일차·직원·좌석·업그레이드)이 그대로 이어져요!'
-      : '게스트로도 그냥 즐길 수 있어요 · 로그인 기록은 이 기기에도 남아요';
+      ? (startGate ? '🔒 회원가입하고 바로 출근! 게스트로 하던 기록(돈·일차·직원·좌석·업그레이드)도 그대로 이어져요!' : '✨ 게스트로 하던 기록(돈·일차·직원·좌석·업그레이드)이 그대로 이어져요!')
+      : (startGate ? '🔒 로그인하고 출근! 아직 계정이 없으면 [회원가입] 탭에서 10초면 돼요.' : '로그인 기록은 이 기기에 남아요 · 다음에 올 때 자동 로그인!');
     setAuthMsg('');
   }
   function openAuth(tab, fromRank) {
@@ -12635,10 +12707,28 @@ var PCBANG = (function () {
   }
   function closeAuth() {
     const m = $('auth-modal'); if (m) m.classList.add('hidden');
+    startGate = false; startCb = null; clearOfflineBypass();   // v6.0.6: 출근 게이트 취소
     if (S.modal !== 'auth') { authFromRank = false; return; }
     if (authFromRank) { authFromRank = false; openRank(rank.sort); }
     else endOverlay();
     try { Sound.ui(); } catch (e) {}
+  }
+  /* v6.0.6: 🔒 로그인 필수 — 출근하기(게임 시작)를 눌렀는데 미로그인이면 로그인/회원가입 모달을 먼저 띄우고,
+     로그인·회원가입을 완료하면 cb()로 이어서 자동 출근한다. (홈 화면·🕹️ 게임 허브 버튼은 로그인 없이도 항상 열림) */
+  function openAuthForStart(cb) {
+    startCb = (typeof cb === 'function') ? cb : null;
+    startGate = true;
+    offlineBypassUsed = false;
+    clearOfflineBypass();
+    openAuth('login');
+    setAuthMsg('🔒 로그인 후 출근할 수 있어요! (회원가입하면 게스트 기록 그대로 이어짐)');
+    try { if (typeof navigator !== 'undefined' && navigator.onLine === false) showOfflineBypass(); } catch (e) {}
+  }
+  function clearOfflineBypass() { const by = $('auth-offline-bypass'); if (by) by.classList.add('hidden'); }
+  function showOfflineBypass() {
+    if (!startGate) return;
+    const by = $('auth-offline-bypass'); if (by) by.classList.remove('hidden');
+    setAuthMsg('📴 서버에 연결할 수 없어요. 잠시 후 다시 시도하거나, 아래 작은 버튼으로 오프라인 임시 출근을 할 수 있어요.', false);
   }
   function submitAuth() {
     if (authBusy) return;
@@ -12659,10 +12749,17 @@ var PCBANG = (function () {
     api(path, { method: 'POST', body: body, auth: false }).then(function (r) {
       authBusy = false;
       if (btn) btn.disabled = false;
-      if (r.net) { setAuthMsg('📴 서버에 연결하지 못했어요. 인터넷을 확인하고 다시 시도해 주세요. (게스트로는 그냥 플레이돼요!)'); return; }
+      if (r.net) {
+        if (startGate) showOfflineBypass();
+        else setAuthMsg('📴 서버에 연결하지 못했어요. 인터넷을 확인하고 다시 시도해 주세요.');
+        return;
+      }
       if (r.ok && r.data.token && r.data.user) {
         const u = r.data.user;
         const wasRegister = (mode === 'register');
+        const wasStart = startGate, startFn = startCb;
+        startGate = false; startCb = null; clearOfflineBypass();
+        // v6.0.6: 🔐 로그인 유지 — 토큰을 localStorage['pcbang_auth']에 영구 저장 (로그아웃 버튼을 누를 때만 삭제!)
         writeAuth({ token: r.data.token, username: u.username, display_name: u.display_name });
         // #15531: 회원가입 성공 직후 — 게스트로 쌓은 로컬 진행도(wallet·밤수·돈수·일차·직원·좌석·PC업그레이드·소모품·모드)를
         //  하나도 초기화하지 않고 100% 그대로 이어받는다! (applyCloud 는 MAX·합집합 병합만 하므로 새 계정의 0/빈 기본값이 로컬을 덮지 않음)
@@ -12680,9 +12777,12 @@ var PCBANG = (function () {
         pushSave();
         if (authFromRank) { authFromRank = false; openRank(rank.sort); }
         else endOverlay();
+        // v6.0.6: 출근하려고 열린 모달이었다면 → 로그인 완료 즉시 자동 출근!
+        if (wasStart && startFn) { try { startFn(); } catch (e) {} }
         return;
       }
-      const msg = (r.status === 404) ? '서버가 아직 준비 중이에요. 잠시 후 다시 시도해 주세요. (게스트로는 그냥 플레이돼요!)'
+      if (startGate && (r.status === 404 || r.status >= 500)) { showOfflineBypass(); return; }
+      const msg = (r.status === 404) ? '서버가 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.'
         : ((r.data && r.data.message) ? r.data.message : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setAuthMsg('⚠️ ' + msg);
       try { Sound.buzz(); } catch (e) {}
@@ -12744,6 +12844,7 @@ var PCBANG = (function () {
   }
   function logout() {
     try { Sound.ui(); } catch (e) {}
+    offlineBypassUsed = false; startGate = false; startCb = null; clearOfflineBypass();   // v6.0.6: 로그아웃하면 다음 출근은 다시 로그인 필수!
     const tok = auth && auth.token;
     if (tok) {
       const old = auth;
@@ -12901,7 +13002,10 @@ var PCBANG = (function () {
     }
     try {
       window.addEventListener('online', function () { if (auth) { schedule(150); } });
-      window.addEventListener('offline', function () { if (auth) setSync('err', '📴 오프라인이에요 — 기록은 이 기기에 저장돼요'); });
+      window.addEventListener('offline', function () {
+        if (auth) setSync('err', '📴 오프라인이에요 — 기록은 이 기기에 저장돼요');
+        try { if (startGate && S.modal === 'auth') showOfflineBypass(); } catch (e) {}
+      });
     } catch (e) {}
   }
 
@@ -12931,6 +13035,18 @@ var PCBANG = (function () {
     bindTapButton($('auth-tab-login'), function () { try { Sound.ui(); } catch (e) {} setAuthTab('login'); });
     bindTapButton($('auth-tab-register'), function () { try { Sound.ui(); } catch (e) {} setAuthTab('register'); });
     bindTapButton($('auth-submit'), function () { submitAuth(); });
+    // v6.0.6: 📴 서버 장애/오프라인일 때만 보이는 아주 작은 임시 오프라인 출근 버튼
+    bindTapButton($('auth-offline-bypass'), function () {
+      try { Sound.ui(); } catch (e) {}
+      if (!startGate) return;
+      const cb = startCb; startCb = null; startGate = false;
+      offlineBypassUsed = true;
+      clearOfflineBypass();
+      const am = $('auth-modal'); if (am) am.classList.add('hidden');
+      endOverlay();
+      try { toast('📴 오프라인 임시 출근 — 기록은 이 기기에 저장돼요', '', 2200); } catch (e) {}
+      if (cb) { try { cb(); } catch (e) {} }
+    });
     ['auth-username', 'auth-display', 'auth-password'].forEach(function (id) {
       const el = $(id);
       if (!el) return;
@@ -12971,12 +13087,17 @@ var PCBANG = (function () {
     openProfile: openProfile, closeProfile: closeProfile, logout: logout,
     openRank: openRank, closeRank: closeRank, loadRank: loadRank, setRankSort: setRankSort, hideOverlays: hideOverlays,
     auth: function () { return auth ? { token: auth.token, username: auth.username, display_name: auth.display_name } : null; },
+    // v6.0.6: 🔒 로그인 필수 게이트 · 📴 오프라인 임시 우회 · 🔐 자동 로그인 상태
+    isLoggedIn: function () { return !!(auth && auth.token); },
+    offlineAllowed: function () { return !!offlineBypassUsed; },
+    openAuthForStart: openAuthForStart,
     state: function () {
       return {
         inited: inited, auth: auth ? { username: auth.username, display_name: auth.display_name } : null,
         sync: { state: lastSync.state, msg: lastSync.msg, at: lastSync.at },
         rank: { sort: rank.sort, total: rank.total, count: rank.rows.length, loading: rank.loading, error: rank.error, loadedAt: rank.loadedAt },
-        baseModal: baseModal, S_modal: S.modal
+        baseModal: baseModal, S_modal: S.modal,
+        startGate: startGate, hasStartCb: !!startCb, offlineBypass: offlineBypassUsed
       };
     }
   };
@@ -12985,6 +13106,23 @@ var PCBANG = (function () {
 // v5.6 부팅: 로그인 복원(비동기 · 실패해도 게임 흐름 무영향) + 버튼 연결
 PCBANG.boot();
 PCBANG.bind();
+
+/* v6.0.6: 🕹️ 홈 '게임 허브' 버튼 — 웹(GitHub Pages·standalone)은 웹 허브, 피클 미니앱 안에서는 허브 미니앱으로! */
+function initHubLinks() {
+  const web = $('btn-home-hub'), pk = $('btn-home-hub-pk');
+  if (!web || !pk) return;
+  let inPickle = false;
+  try {
+    const proto = String((window.location && window.location.protocol) || '');
+    const host = String((window.location && window.location.hostname) || '');
+    const webEnv = (proto === 'file:' || proto === 'blob:' || proto === 'content:') || /(^|\.)github\.io$/i.test(host) || host === 'localhost' || host === '127.0.0.1';
+    inPickle = !webEnv;
+  } catch (e) { inPickle = false; }
+  web.classList.toggle('hidden', inPickle);
+  pk.classList.toggle('hidden', !inPickle);
+  window.__pcbangHubEnv = inPickle ? 'pickle' : 'web';
+}
+try { initHubLinks(); } catch (e) {}
 
 // 디버그/테스트용 핸들 (읽기·시나리오 검증용)
 window.__pcbang = {
@@ -13088,7 +13226,11 @@ window.__pcbang = {
   spawnVillainWalkIn: spawnVillainWalkIn, pickVillainKindForFamilies: pickVillainKindForFamilies, pendingVillainWalkIns: pendingVillainWalkIns,
   applyCustomerIdentityScale: applyCustomerIdentityScale, applyArchetypeLook: applyArchetypeLook, clearSeatComplaints: clearSeatComplaints, startPendingVillain: startPendingVillain,
   // ---- v6.0.5: 🧑‍🍳 봇 직원(주방 조리 알바) 음식 조리 5초 ----
-  BOT_COOK_TIME: BOT_COOK_TIME, updateCookStaff: updateCookStaff
+  BOT_COOK_TIME: BOT_COOK_TIME, updateCookStaff: updateCookStaff,
+  // ---- v6.0.6: 🚪 정문 출구 경로 · despawn 안전장치 · 🕹️ 게임 허브 버튼 ----
+  EXIT_OUT: EXIT_OUT, exitZoneNear: exitZoneNear, exitPathFrom: exitPathFrom, updateGuests: updateGuests, updateLeavers: updateLeavers, sendGuestAway: sendGuestAway, smokeMinorCaught: smokeMinorCaught, initHubLinks: initHubLinks,
+  // ---- v6.0.6: 🔒 로그인 필수 게이트 · 🔐 자동 로그인 ----
+  withLoginGate: withLoginGate
 };
 
 // 시작
