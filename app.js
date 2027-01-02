@@ -3,7 +3,7 @@
    v6.0.5: 🧑‍🍳 봇 직원(주방 조리 알바) 음식 조리 소요 시간 = 정확히 5초!
          · BOT_COOK_TIME = 5.0 — 조리 시작 시 cookT/cookDur = 5.0 (기존 9.5~13초) · 화구 진행 바가 5초 동안 0%→100%
          · 조리 완료 후 다음 주문 시작까지 대기(nextCook 6.5~9초)는 그대로 · 상점 카드·게임 방법 안내 갱신 · 캐시 버스팅 v=6.0.5
-         · 🪙 PC방 이용 요금 1시간 = ₩1,500 (TIME_SCALE.pcRatePerHour = 1500) — 정산표 '좌석 이용 수익' 행도 실제 요금 동적 표시 · 홍보 배너 +33% = 정확히 ₩2,000/h
+         · 🪙 PC방 이용 요금 1시간 = ₩1,500 (TIME_SCALE.pcRatePerHour = 1500) — 시간계산 키오스크 간판·벽 포스터(1시간 1,500 / 3시간 4,500)·키오스크 멘트도 ₩1,500로 통일! 정산표 '좌석 이용 수익' 행 실제 요금 동적 표시 · 홍보 배너 +33% = 정확히 ₩2,000/h
    v6.0.4: 🧾 한 손님(좌석)당 상한(일반 음식1·민원1·빌런짓0 / 빌런 음식2·민원2·빌런짓1) · 🧬 입장 시 정체성(가족 유형) 고정 — 퇴장까지 변신 없음 · 정문 워크인 빌런 · 몰래 잼민이 비니+꼬마
    v6.0.3: ✂️ 직원 일급(매일 차감) 시스템 제거 — 하루 정산 때 직원 수만큼 빠지던 일급 차감을 완전히 삭제!
          · 직원 6명은 채용비 1회 지불 후 평생 근무(채용비·느린 알바생 속도 유지) · 정산표 '직원 일급 지급' 행 제거
@@ -1872,9 +1872,9 @@ function buildRoom() {
   const backSignMat = new T.MeshBasicMaterial({ map: neonSignTexture('GAME ZONE · 1~24', '#35e7ff', '#b9f4ff', { size: 0.42 }), transparent: true });
   addPlane(scene, 4.6, 0.6, backSignMat, 0, 2.68, L.backZ + 0.145);
   W.neonMats.push({ mat: backSignMat, phase: 0.4 });
-  const posterA = new T.MeshBasicMaterial({ map: textPlateTexture('1시간 1,000', '#ffe14d', { w: 384, h: 144, size: 0.36, r: 22 }), transparent: true });
+  const posterA = new T.MeshBasicMaterial({ map: textPlateTexture('1시간 1,500', '#ffe14d', { w: 384, h: 144, size: 0.36, r: 22 }), transparent: true });
   addPlane(scene, 1.25, 0.47, posterA, -3.4, 1.55, L.backZ + 0.145);
-  const posterB = new T.MeshBasicMaterial({ map: textPlateTexture('3시간 2,500', '#3dffa2', { w: 384, h: 144, size: 0.36, r: 22 }), transparent: true });
+  const posterB = new T.MeshBasicMaterial({ map: textPlateTexture('3시간 4,500', '#3dffa2', { w: 384, h: 144, size: 0.36, r: 22 }), transparent: true });
   addPlane(scene, 1.25, 0.47, posterB, 3.4, 1.55, L.backZ + 0.145);
 
   // ---- 낮은 벽: 왼쪽 벽 · 오른쪽 벽 · L자 벽(가로 + 세로) ----
@@ -2126,7 +2126,7 @@ function buildKiosk() {
   g.strokeStyle = '#35e7ff'; g.lineWidth = 8; roundRectPath(g, 5, 5, 502, 246, 22); g.stroke();
   g.fillStyle = '#35e7ff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '900 64px "Black Han Sans", "Jua", "Noto Sans CJK KR", sans-serif'; g.fillText('시간계산', 256, 56);
-  g.fillStyle = '#ffe14d'; g.font = '900 54px "Jua", "Black Han Sans", sans-serif'; g.fillText('1시간 1,000원', 256, 126);
+  g.fillStyle = '#ffe14d'; g.font = '900 54px "Jua", "Black Han Sans", sans-serif'; g.fillText('1시간 1,500원', 256, 126);
   g.fillStyle = '#3dffa2'; roundRectPath(g, 34, 178, 200, 54, 14); g.fill();
   g.fillStyle = '#04241a'; g.font = '900 32px "Jua", sans-serif'; g.fillText('요금 충전', 134, 207);
   g.fillStyle = '#ff3ea5'; roundRectPath(g, 278, 178, 200, 54, 14); g.fill();
@@ -6702,7 +6702,7 @@ function runAlbaAction(step) {
     else toast('✅ 이미 검사가 끝난 손님이에요!', '', 900);
   } else if (step.act === 'kiosk') {
     Sound.coin();
-    spawnFloat('💳 무인 결제 키오스크 · 1시간 1,000원!', [alba.x, 1.62, alba.z], '#7dffc4', 1.1);
+    spawnFloat('💳 무인 결제 키오스크 · 1시간 1,500원!', [alba.x, 1.62, alba.z], '#7dffc4', 1.1);
     toast('💳 키오스크: 요금 충전 · 시간 선택 · 카드 결제 OK!', 'good', 1200);
   } else if (step.act === 'counter') {
     try { Sound.bell(); } catch (e) {}
@@ -10412,7 +10412,7 @@ function kioskTap() {
   if (S.mode !== 'playing' || S.modal) return;
   if (!nearKiosk()) { toast('💳 키오스크 앞으로 걸어가세요!', '', 1000); return; }
   try { Sound.tap(); Sound.coin(); } catch (e) {}
-  spawnFloat('💳 무인 결제 키오스크 · 1시간 1,000원!', [alba.x, 1.62, alba.z], '#7dffc4', 1.1);
+  spawnFloat('💳 무인 결제 키오스크 · 1시간 1,500원!', [alba.x, 1.62, alba.z], '#7dffc4', 1.1);
   toast('💳 키오스크: 요금 충전 · 시간 선택 · 카드 결제 OK!', 'good', 1200);
 }
 function counterTap() {
